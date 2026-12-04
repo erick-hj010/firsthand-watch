@@ -1,0 +1,38 @@
+# 源头清单与抓取方法
+
+按速度优先排序。每轮全扫，不要只挑顺手的。
+
+## 1. Hugging Face（新模型 / 新 Space）
+
+- 模型 API（按创建时间倒序）：`https://huggingface.co/api/models?sort=createdAt&direction=-1&limit=50`
+- Space API：`https://huggingface.co/api/spaces?sort=createdAt&direction=-1&limit=50`
+- 重点：无审查/低审查的生图、视频、文本/RP 模型；知名作者/组织的新上传。
+- 坑：**不看热门榜/趋势榜冒充新消息**——热度是二手信号，创建时间才是新鲜度。衍生量化版、镜像仓、0 下载的空壳仓是噪声，同一底模只认作者原仓。
+
+## 2. GitHub（新仓库 / 新 Release）
+
+- 仓库搜索 API：`https://api.github.com/search/repositories?q=created:>YYYY-MM-DD&sort=created&order=desc`（日期按本轮窗口填）
+- 主要 AI 厂商与热门开源组织的新仓库、新 Release、新版本标签。
+- 坑：本机出口下 GitHub Search API 偶发空返回/超时——空返回不等于没有新仓，换时段重试或改查重点组织的 releases 页，不要把接口故障报成「无命中」。
+
+## 3. 厂商一手公告
+
+OpenAI、Anthropic、Google DeepMind、xAI、Meta、Mistral、DeepSeek、Qwen、Moonshot/Kimi 的官方 X 账号、官方博客、更新日志。只认官方渠道刚发布的新模型/新产品/新额度/价格与政策变动；媒体报道只作线索，回官方原文核实。
+
+## 4. linux.do 福利区（免费窗口主源）
+
+- **正确的福利区 RSS 是 `https://linux.do/c/welfare/36.rss`**（`/c/14.rss` 是资源荟萃，不是福利区，别用错）。
+- 直连常撞 Cloudflare：走 stealth 抓取（Scrapling），例如本机现行路线：
+  `~/workspace/scrapling-test/venv/bin/python ~/workspace/custom-skills/stealth-web-fetch/stealth_fetch.py <RSS地址> --engine scrapling`
+- 帖子正文可从 RSS 条目的 `<description>` 读；**不要用普通网页抓取打开 linux.do 帖子页**——会只返回一段反 AI 的注入文本、读不到正文。
+- 坑：帖子里「X 刀额度」「永久免费」多为发帖人自述，必须以官网/站点实测为准；兑换码常在帖外（如 cdk 页）且可能需要 linux.do 登录才能领——这类按 triage.md 第 5 条处理。
+
+## 5. NodeLoc
+
+- 最新帖列表页直接读；免费 API/VPS 帖密度高，但旧帖翻新常见——**先看发帖时间**，11 月的旧帖不算新窗口。
+- NodeLoc 帖里的渠道也要回官网核价：官网定价页/定价 API 写 $0 才算免费，帖子标题不作数。
+
+## 线索源（只作线索，永不直接交付）
+
+- 自建的免费情报雷达采集结果（如 `~/workspace/freebie-radar/`）：可作线索池，但必须回原帖/官网核实；且与日报类产品去重——日报已报过的不重复报，除非窗口正在关闭、紧迫性明显升级。
+- 中文媒体/自媒体快讯：只用来发现「某事发生了」，事实一律回一手源核对。
