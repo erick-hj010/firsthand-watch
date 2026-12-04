@@ -1,6 +1,6 @@
 ---
 name: firsthand-watch
-description: Watch first-hand sources (Hugging Face newest uploads, GitHub new repos/releases, vendor official announcements, linux.do welfare board, NodeLoc) for breaking AI news and claimable free offers, verify each hit at the primary source, filter by freshness / claimability / not-already-spread, dedupe against a seen-file, and deliver each hit with a ready-to-post X (Twitter) draft written in the operator's own post style. Use when asked to monitor first-hand AI news, hunt unspread free API/VPS offers, prepare breaking-news post drafts, or run a recurring first-source watch.
+description: Watch first-hand sources (Hugging Face newest uploads, GitHub new repos/releases, vendor official announcements, linux.do welfare board, NodeLoc) for breaking AI news and claimable free offers, verify each hit at the primary source, filter by freshness / claimability / not-already-spread, dedupe against a seen-file, and deliver each hit with a short ready-to-post X (Twitter) draft. Use when asked to monitor first-hand AI news, hunt unspread free API/VPS offers, prepare breaking-news post drafts, or run a recurring first-source watch.
 ---
 
 # Firsthand Watch（一手源盯守搜索法）
@@ -13,7 +13,7 @@ description: Watch first-hand sources (Hugging Face newest uploads, GitHub new r
 2. **初筛**：只留同时满足 `references/triage.md` 全部条件的条目（真新、对口、一手可核、非自家资产、领取门槛分档合格）。
 3. **回源核实**：每条必须回到原帖/官网核对发布时间、额度、门槛与有效期；二手转述不作数。传闻标「未证实/传闻」。
 4. **去重**：对照 seen 文件（见 triage.md），已报事件不重复报；只有实质新进展才可再报并标明。
-5. **交付**：每条按固定格式交付：⚡一句话标题 / 发生了什么（只写核实过的事实）/ 为什么值得抢 / 一手源链接 / 一份可直接复制发布的帖子毛坯。毛坯写法按 `references/draft-style.md`。无真命中就静默，不发空报。每轮最多 3 条，按抢先价值排序，最值得先发的标「先发这条」。
+5. **交付**：每条按固定格式交付：⚡一句话标题 / 发生了什么（只写核实过的事实）/ 为什么值得抢 / 一手源链接 / 一份可直接复制发布的帖子草稿（短、断行、关键数字突出、链接放最后）。无真命中就静默，不发空报。每轮最多 3 条，按抢先价值排序，最值得先发的标「先发这条」。
 
 ## 硬规矩
 
@@ -33,5 +33,4 @@ description: Watch first-hand sources (Hugging Face newest uploads, GitHub new r
 
 - `references/sources.md` — 源头清单、确切入口、抓取命令与已知坑
 - `references/triage.md` — 准入条件、领取门槛分档、去重规则
-- `references/draft-style.md` — 帖子毛坯文风（对照操作者本人已发帖定版）与模板分类
 - `scripts/scan.py` — 一轮扫描的辅助脚本（HF 最新模型/Space、GitHub 新仓、福利 RSS 拉取）

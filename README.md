@@ -23,10 +23,9 @@ npx skills add <owner>/firsthand-watch
 SKILL.md                  # 技能正本：工作流、硬规矩、边界
 references/sources.md     # 源头清单、确切入口、抓取命令与坑
 references/triage.md      # 准入条件、领取门槛分档、去重规则
-references/draft-style.md # 毛坯文风（断行短帖版式）与模板分类
 scripts/scan.py           # 一轮扫描辅助脚本（仅用 Python 标准库）
 ```
 
 ## 来历
 
-这套方法来自一个每小时运行的一手快讯盯守任务的实战沉淀：包括福利 RSS 的正确地址、被墙时的备用抓取路线、自家资产误报的教训、以及对照号主本人已发帖定版的毛坯文风。
+这套方法来自一个每小时运行的一手快讯盯守任务的实战沉淀：包括福利 RSS 的正确地址、被墙时的备用抓取路线、自家资产误报的教训。
