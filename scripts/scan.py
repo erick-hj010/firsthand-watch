@@ -16,6 +16,7 @@ Only stdlib is used so it runs anywhere.
 import argparse
 import json
 import sys
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
@@ -41,13 +42,16 @@ def hf(kind, limit=30):
 def github(hours):
     since = (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
     q = urllib.parse.quote(f"created:>{since}")
-    url = f"https://api.github.com/search/repositories?q={q}&sort=stars&order=desc&per_page=30"
+    # GitHub Search API does NOT support sort=created, so we omit the sort
+    # parameter entirely. Without sort, the API uses best-match ranking, which
+    # combined with the tight created:> time window reliably surfaces new repos.
+    url = f"https://api.github.com/search/repositories?q={q}&per_page=30"
     try:
         data = json.loads(get(url))
     except Exception as e:  # egress sometimes returns empty bodies; say so, don't fake "no hits"
         print(f"\n== GitHub search FAILED ({e}); retry later or check org release pages ==")
         return
-    print(f"\n== GitHub repos created since {since} (by stars) ==")
+    print(f"\n== GitHub repos created since {since} (best match) ==")
     for r in data.get("items", []):
         print(f"- {r['created_at']}  {r['full_name']}  stars={r['stargazers_count']}  {r.get('description') or ''}")
 
@@ -57,10 +61,20 @@ def welfare_rss():
     print(f"\n== linux.do welfare RSS ({url}) ==")
     try:
         raw = get(url)
-        root = ET.fromstring(raw)
     except Exception as e:
         print(f"FETCH FAILED ({e}). Use the stealth route in references/sources.md; "
               "do not treat this as 'no new posts'.")
+        return
+    # Guard against Cloudflare HTML responses before handing bytes to the XML parser.
+    if not raw.startswith(b"<") or (b"<rss" not in raw and b"<feed" not in raw):
+        print("Response does not look like XML — likely a Cloudflare challenge page. "
+              "Fall back to the stealth fetch route in references/sources.md.")
+        return
+    try:
+        root = ET.fromstring(raw)
+    except Exception as e:
+        print(f"XML PARSE FAILED ({e}). Content may be a Cloudflare challenge page; "
+              "use the stealth fetch route in references/sources.md.")
         return
     for item in root.iter("item"):
         title = item.findtext("title", "")
@@ -77,7 +91,7 @@ def main():
         try:
             fn(arg)
         except Exception as e:
-            print(f"\n== HF {arg} FAILED ({e}) ==", file=sys.stderr)
+            print(f"\n== HF {arg} FAILED ({e}) ==")
     github(args.hours)
     welfare_rss()
 
