@@ -1,10 +1,21 @@
 # firsthand-watch — First-Hand Source Watch
 
+![scan-smoke](https://github.com/erick-hj010/firsthand-watch/actions/workflows/scan-smoke.yml/badge.svg) ![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)
+
 An AI-agent skill that monitors primary sources for breaking AI news and claimable free-tier offers, verifies every hit at the original source, and produces a ready-to-post X (Twitter) draft for each genuine find. Speed matters: everything here is measured in minutes, not hours — no second-hand digests, no daily roundups.
 
 ## Why it exists
 
 By the time an item appears in a Chinese-language digest or daily roundup, it has already spread. This skill bypasses the noise by going straight to the source: Hugging Face newest uploads, GitHub new repositories and releases, vendor official announcements, linux.do welfare board, and NodeLoc. Every candidate is verified against the primary source, freshness-tested, deduplicated against a seen-file, and delivered with a short post draft that can be copied and published immediately.
+
+## Features
+
+- **Primary-source scan**: Hugging Face newest uploads, GitHub new repositories and releases, vendor official announcements, linux.do welfare board, and NodeLoc — no second-hand digests or daily roundups.
+- **Keyword scoring (HF)**: models and spaces candidates are scored by built-in positive/negative keyword weights to surface high-signal items first; `--no-score` restores time-order output. Score is a preliminary sort signal only — triage rules remain authoritative.
+- **Seen-file deduplication**: `--seen <path>` loads a seen-file and marks already-reported links with `[seen]`, counting skipped items. File not found is treated as empty.
+- **GitHub key-org watch**: built-in org list (openai, anthropics, google-deepmind, xai-org, meta-llama, mistralai, deepseek-ai, QwenLM, MoonshotAI) fetches the latest 3 repos per org; individual failures do not block the rest.
+- **Transport flexibility**: core relies only on Python standard library; when `curl_cffi` is installed, it auto-enables Chrome TLS fingerprint impersonation for improved reachability.
+- **Resilient by design**: single-source failures are reported and do not stop the round; the script exits 0 even when networks fail.
 
 ## Quick Start
 
@@ -48,15 +59,18 @@ Or clone this repo directly into your agent skills directory:
 git clone https://github.com/erick-hj010/firsthand-watch.git ~/.skills/firsthand-watch
 ```
 
-Only Python standard library is required; no extra `pip install` needed.
+Core uses only Python standard library; `curl_cffi` auto-enables TLS fingerprint spoofing transport when installed.
 
 ## Structure
 
 ```
-SKILL.md                  # Skill specification: workflow, hard rules, boundaries
-references/sources.md     # Primary-source list, exact endpoints, fetch commands, known pitfalls
-references/triage.md      # Admission criteria, claimability tiers, deduplication rules
-scripts/scan.py           # One-pass scan helper (stdlib only)
+SKILL.md                        # Skill specification: workflow, hard rules, boundaries
+references/sources.md           # Primary-source list, exact endpoints, fetch commands, known pitfalls
+references/triage.md            # Admission criteria, claimability tiers, deduplication rules
+scripts/scan.py                 # One-pass scan helper (core stdlib; curl_cffi transport when installed)
+CHANGELOG.md                    # Version history (Keep a Changelog format)
+examples/                       # Example files (seen-file format, etc.)
+.github/workflows/              # CI workflows (scan-smoke smoke test)
 ```
 
 ## How it works (one round)
@@ -79,9 +93,9 @@ MIT — see [LICENSE](./LICENSE) for details.
 
 ## 干什么
 
-- **扫源**：Hugging Face 最新上传、GitHub 新仓/新 Release、厂商官方公告、linux.do 福利区、NodeLoc——只看一手，不看聚合与日报。
+- **扫源**：Hugging Face 最新上传（含关键词打分）、GitHub 全网新仓 + 重点组织新仓、厂商官方公告、linux.do 福利区、NodeLoc 最新帖——只看一手，不看聚合与日报。
 - **筛选**：真新（约 90 分钟内，或中文圈未传开的「次新」）、一手可核、非自家资产、领取门槛分档（能领的优先 / 绑卡的标注作流量料 / 靠登录不了的社区账号才能领的跳过）。
-- **去重**：seen 文件记已报事件，只报实质新进展。
+- **去重**：seen 文件记已报事件，命中链接标 `[seen]` 并汇总计数。
 - **交付**：标题＋事实＋抢先理由＋一手链接＋一份可直接发布的帖子草稿；无命中静默，不发空报。
 
 ## 安装
@@ -96,15 +110,18 @@ npx skills add erick-hj010/firsthand-watch
 git clone https://github.com/erick-hj010/firsthand-watch.git ~/.skills/firsthand-watch
 ```
 
-仅用 Python 标准库，无需额外安装依赖。
+核心仅用 Python 标准库；装有 curl_cffi 时自动启用 TLS 指纹伪装传输。
 
 ## 结构
 
 ```
-SKILL.md                  # 技能正本：工作流、硬规矩、边界
-references/sources.md     # 源头清单、确切入口、抓取命令与坑
-references/triage.md      # 准入条件、领取门槛分档、去重规则
-scripts/scan.py           # 一轮扫描辅助脚本（仅用 Python 标准库）
+SKILL.md                        # 技能正本：工作流、硬规矩、边界
+references/sources.md           # 源头清单、确切入口、抓取命令与坑
+references/triage.md            # 准入条件、领取门槛分档、去重规则
+scripts/scan.py                 # 一轮扫描辅助脚本（核心 stdlib；curl_cffi 可选增强）
+CHANGELOG.md                    # 版本历史（Keep a Changelog 格式）
+examples/                       # 示例文件（seen 文件格式等）
+.github/workflows/              # CI 工作流（scan-smoke 冒烟测试）
 ```
 
 ## 来历

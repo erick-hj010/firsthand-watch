@@ -3,6 +3,10 @@ name: firsthand-watch
 description: Watch first-hand sources (Hugging Face newest uploads, GitHub new repos/releases, vendor official announcements, linux.do welfare board, NodeLoc) for breaking AI news and claimable free offers, verify each hit at the primary source, filter by freshness / claimability / not-already-spread, dedupe against a seen-file, and deliver each hit with a short ready-to-post X (Twitter) draft. Use when asked to monitor first-hand AI news, hunt unspread free API/VPS offers, prepare breaking-news post drafts, or run a recurring first-source watch.
 ---
 
+## Summary
+
+A skill for AI agents that monitors primary sources — Hugging Face newest uploads, GitHub new repositories and releases, vendor official announcements, linux.do welfare board, and NodeLoc — to surface breaking AI news and claimable free-tier offers faster than second-hand digests. Every candidate is verified at the original source, filtered against built-in triage rules (freshness, relevance, claimability, deduplication), and delivered with a short ready-to-post draft. It scans only first-hand sources, never logs in or posts on the user's behalf, and stays silent when there is nothing genuinely new to report.
+
 # Firsthand Watch（一手源盯守搜索法）
 
 目标只有一个：**比中文圈其他人先一步**发现一手 AI 消息与免费窗口，核实后备好可直接发布的帖子毛坯。速度以分钟计，不看二手聚合、日报、周报——能被搜索和日报收录的，都已经传开了。
