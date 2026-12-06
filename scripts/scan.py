@@ -14,6 +14,9 @@ Usage: python3 scan.py [--hours 2] [--seen <path>] [--no-score] [--skip hf,githu
 """
 import argparse
 import json
+import re
+import os
+import time
 import sys
 import urllib.parse
 import urllib.request
@@ -44,7 +47,8 @@ print(f"[transport] {_TRANSPORT}")
 # Score is a preliminary sort signal only; triage.md rules remain authoritative.
 _POSITIVE = {
     "uncensored", "heretic", "abliterated", "unfiltered", "no-refusal",
-    "roleplay", "rp", "image", "video", "flux", "", "deepseek",
+    "roleplay", "rp", "image", "video", "flux", "qwen", "deepseek",
+    "obliterated", "unaligned", "decensored",
     "glm", "llama", "mistral", "grok",
 }
 _NEGATIVE = {
@@ -125,10 +129,16 @@ def github_search(hours):
     since = (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
     q = urllib.parse.quote(f"created:>{since}")
     url = f"https://api.github.com/search/repositories?q={q}&per_page=30"
-    try:
-        raw = _get(url)
-    except Exception as e:
-        print(f"\n== GitHub search FAILED ({e}); retry later or check org release pages ==")
+    raw = None
+    last_err = None
+    for _attempt in range(2):  # one retry: this endpoint drops connections intermittently
+        try:
+            raw = _get(url)
+            break
+        except Exception as e:
+            last_err = e
+    if raw is None:
+        print(f"\n== GitHub search FAILED ({last_err}); retry later or check org release pages ==")
         return
     try:
         data = json.loads(raw)
@@ -164,7 +174,10 @@ def github_orgs(orgs):
 
 
 def nodeloc():
-    url = "https://www.nodeloc.com/latest.json"
+    # Production route (same as freebie-radar collect.py): the RSS feed works
+    # from our egress; the Discourse latest.json endpoint returns 404 here
+    # (verified 2026-12-06), so do not switch back to it.
+    url = "https://www.nodeloc.com/latest.rss"
     print(f"\n== NodeLoc latest ({url}) ==")
     try:
         raw = _get(url)
@@ -172,52 +185,77 @@ def nodeloc():
         print(f"NodeLoc FETCH FAILED ({e}). Fall back to manual site check or forum search.")
         return
     try:
-        data = json.loads(raw)
+        root = ET.fromstring(raw)
     except Exception as e:
-        print(f"NodeLoc JSON PARSE FAILED ({e}).")
+        print(f"NodeLoc RSS PARSE FAILED ({e}).")
         return
-    topics = (((data.get("topic_list") or {}).get("topics")) or [])
-    if not topics:
-        print("No topics returned — site may have changed API.")
+    items = list(root.iter("item"))[:10]
+    if not items:
+        print("No items returned — feed shape may have changed.")
         return
-    t = topics[0]
-    slug = t.get("slug", "")
-    tid = t.get("id", "")
-    # Chosen link format: /t/<id> (stable numeric id supported by Discourse natively).
-    link = f"https://www.nodeloc.com/t/{tid}"
-    title = t.get("title", "")
-    created = t.get("created_at", "")
-    print(f"- {title}")
-    print(f"  created: {created}")
-    print(f"  link:    {link}")
-    # Note: latest.json gives the latest N topic summaries. To read a specific post's
-    # body, fetch https://www.nodeloc.com/t/<id>.json and inspect
-    # post_stream.posts[0].cooked (HTML).
+    for item in items:
+        title = item.findtext("title", "")
+        link = item.findtext("link", "")
+        date = item.findtext("pubDate", "")
+        print(f"- {date}  {title}  {link}")
+    # To read a specific post's body, fetch https://www.nodeloc.com/t/<id>.json
+    # and inspect post_stream.posts[0].cooked (HTML).
 
 
 def welfare_rss():
     url = "https://linux.do/c/welfare/36.rss"
     print(f"\n== linux.do welfare RSS ({url}) ==")
-    try:
-        raw = _get(url)
-    except Exception as e:
-        print(f"FETCH FAILED ({e}). Use the stealth route in references/sources.md; "
-              "do not treat this as 'no new posts'.")
-        return
+    # Production route: direct fetch is blocked from our egress. freebie-radar's
+    # collect.py keeps a stealth-fetched cache of this feed; read it first.
+    cache = os.path.expanduser("~/workspace/freebie-radar/linuxdo-welfare.rss")
+    raw = None
+    if os.path.exists(cache):
+        age_min = (time.time() - os.path.getmtime(cache)) / 60
+        data = open(cache, "rb").read()
+        start = data.find(b"<rss")
+        if start >= 0:
+            raw = data[start:]
+            print(f"[source] freebie-radar cache, {age_min:.0f} min old")
+    if raw is None:
+        try:
+            raw = _get(url)
+        except Exception as e:
+            print(f"FETCH FAILED ({e}). Use the stealth route in references/sources.md; "
+                  "do not treat this as 'no new posts'.")
+            return
     if not raw.startswith(b"<") or (b"<rss" not in raw and b"<feed" not in raw):
         print("Response does not look like XML — likely a Cloudflare challenge page. "
               "Fall back to the stealth fetch route in references/sources.md.")
         return
     try:
         root = ET.fromstring(raw)
-    except Exception as e:
-        print(f"XML PARSE FAILED ({e}). Content may be a Cloudflare challenge page; "
-              "use the stealth fetch route in references/sources.md.")
-        return
-    for item in root.iter("item"):
-        title = item.findtext("title", "")
-        link = item.findtext("link", "")
-        date = item.findtext("pubDate", "")
+        items = [(i.findtext("title", ""), i.findtext("link", ""), i.findtext("pubDate", ""))
+                 for i in root.iter("item")]
+    except Exception:
+        # Browser-serialized RSS (via stealth fetch) is not well-formed XML;
+        # fall back to regex extraction of item blocks (same approach as
+        # freebie-radar collect.py's parse_feed).
+        import html as _html
+        text = raw.decode("utf-8", errors="ignore") if isinstance(raw, bytes) else raw
+        items = []
+        for block in re.findall(r"<item>(.*?)</item>", text, re.S | re.I):
+            def grab(tag):
+                m = re.search(rf"<{tag}>(.*?)</{tag}>", block, re.S | re.I)
+                if not m:
+                    return ""
+                v = re.sub(r"<!\[CDATA\[(.*?)\]\]>", r"\1", m.group(1), flags=re.S)
+                return _html.unescape(v).strip()
+            m = re.search(r"<link>(https?://[^\s<]+)", block, re.I)
+            link = m.group(1).strip() if m else grab("link")
+            if grab("title") and link:
+                items.append((grab("title"), link, grab("pubDate")))
+        if not items:
+            print("XML PARSE FAILED and regex fallback found no items. Content may be "
+                  "a Cloudflare challenge page; use the stealth fetch route in "
+                  "references/sources.md.")
+            return
+        print("[parse] regex fallback (stealth-serialized feed is not well-formed XML)")
+    for title, link, date in items:
         print(f"- {date}  {title}  {link}")
 
 

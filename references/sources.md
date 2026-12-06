@@ -42,10 +42,10 @@ OpenAI、Anthropic、Google DeepMind、xAI、Meta、Mistral、DeepSeek、Qwen、
 
 - 最新帖列表页直接读；免费 API/VPS 帖密度高，但旧帖翻新常见——**先看发帖时间**，11 月的旧帖不算新窗口。
 - NodeLoc 帖里的渠道也要回官网核价：官网定价页/定价 API 写 $0 才算免费，帖子标题不作数。
-- Discourse JSON 入口：
-  - 最新帖列表：`https://www.nodeloc.com/latest.json`，返回结构含 `topic_list.topics[]`，第一项即最新帖。
-  - 单帖正文：`https://www.nodeloc.com/t/<id>.json`，正文在 `post_stream.posts[0].cooked`（HTML 格式）。
-  - 链接选型：本技能采用 `/t/<id>` 数字 id 形式（稳定，Discourse 原生支持）；slug 版 `/t/<slug>/<id>` 亦可，但 slug 可能随改题变化。
+- 列表入口（现行可用路线，2026-12-06 实测）：`https://www.nodeloc.com/latest.rss`（RSS，普通 UA 直拉即可，freebie-radar collect.py 同款路线）。
+- 注意：Discourse 的 `latest.json` 从本机出口访问返回 404（2026-12-06 两次实测），不要用它拉列表。
+- 单帖正文：`https://www.nodeloc.com/t/<id>.json`，正文在 `post_stream.posts[0].cooked`（HTML 格式）。
+- 链接选型：`/t/<id>` 数字 id 形式（稳定，Discourse 原生支持）；slug 版 `/t/<slug>/<id>` 亦可，但 slug 可能随改题变化。
 
 ## 6. RSSHub 路线（无 RSS 源的补充）
 
@@ -61,7 +61,7 @@ OpenAI、Anthropic、Google DeepMind、xAI、Meta、Mistral、DeepSeek、Qwen、
 
 `stealth_fetch.py` 是独立技能 stealth-web-fetch 提供的脚本，**不在本仓库内**，需另行安装后才能使用。
 
-linux.do 直连 RSS 可用时（未触发 Cloudflare 挑战），**不需要** `stealth_fetch.py`，`scripts/scan.py` 原生 stdlib 即可完成抓取。仅在直连返回 Cloudflare 挑战页时才需切换到 stealth 路线。
+linux.do 从本机出口直连基本不可用（连接被断/Cloudflare 挑战，2026-12-06 实测）。现行生产路线：freebie-radar 的 collect.py 用 stealth 路线抓取并缓存到 `~/workspace/freebie-radar/linuxdo-welfare.rss`，`scripts/scan.py` 优先读这份缓存（会打印缓存年龄），缓存缺失才尝试直连并如实报失败。
 
 ## 线索源（只作线索，永不直接交付）
 
