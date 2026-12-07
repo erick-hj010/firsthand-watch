@@ -23,13 +23,27 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 
+def _gh_headers(url):
+    # Optional GitHub auth: unauthenticated API quota is per-IP (60/hr) and
+    # our egress IP is shared, which caused intermittent org-leg 403s.
+    # With GITHUB_TOKEN/GH_TOKEN set, quota becomes per-account (5000/hr).
+    # Header is only attached to api.github.com requests; data is unchanged.
+    if "api.github.com" not in url:
+        return None
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if not token:
+        return None
+    return {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
+
+
 # --- Transport layer: curl_cffi preferred, urllib fallback ---
 try:
     from curl_cffi import requests as cffi_requests
     _TRANSPORT = "curl_cffi (chrome impersonation)"
 
     def _get(url, timeout=30):
-        r = cffi_requests.get(url, impersonate="chrome", timeout=timeout)
+        r = cffi_requests.get(url, impersonate="chrome", timeout=timeout,
+                              headers=_gh_headers(url))
         r.raise_for_status()
         return r.content
 except Exception:
@@ -37,7 +51,9 @@ except Exception:
     UA = {"User-Agent": "firsthand-watch-scan/2.0"}
 
     def _get(url, timeout=30):
-        req = urllib.request.Request(url, headers=UA)
+        headers = dict(UA)
+        headers.update(_gh_headers(url) or {})
+        req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.read()
 

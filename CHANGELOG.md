@@ -3,6 +3,11 @@
 All notable changes to this project will be documented in this file.
 Dates are in ISO 8601 (YYYY-MM-DD).
 
+## [1.1.3] - 2026-12-07
+
+### Fixed
+- GitHub legs intermittently failed with 403 rate-limit errors: unauthenticated GitHub API quota is per-IP (60/hour) and the production egress IP is shared (measured 50/60 already consumed by others at check time). `_get` now attaches `GITHUB_TOKEN`/`GH_TOKEN` from the environment to `api.github.com` requests only, raising the core quota to 5000/hour per account. No token set → behavior identical to before; returned data unchanged.
+
 ## [1.1.2] - 2026-12-07
 
 Two bugs found by the replay bench (a frozen-snapshot exam that replays past watch windows against ground truth):
