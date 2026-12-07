@@ -3,6 +3,30 @@
 All notable changes to this project will be documented in this file.
 Dates are in ISO 8601 (YYYY-MM-DD).
 
+## [1.2.0] - 2026-12-07
+
+Coverage + efficiency release. Every change was regression-tested against the
+replay bench (frozen 2026-11-30–12-05 window, expanded exam: 9 positives +
+7 hard negatives): all five bench metrics are identical to the v1.1.3 baseline
+(recall 5/9 lenient / 4/9 strict, median delay 32.7 / 23.5 min, labeled
+precision 5/12, hard-negative false alarms 7/7 — those seven rejection
+reasons are not codeable and remain agent work, as before).
+
+### Added
+- **OpenRouter leg**: scans the public model catalog (`openrouter.ai/api/v1/models`, no auth) with the same window filter, keyword scoring, seen filter and output shape as the HF legs. Catches API-first / stealth releases that never appear on HF; open-weight listings trail HF by ~a day (verified on Qwen4-35B-A3B), so it complements rather than replaces HF. Skippable via `--skip openrouter`.
+- **`--serial` flag**: restores sequential leg execution (parallel is now the default, see below).
+
+### Changed
+- **NodeLoc prints the whole feed** (was hard-capped at the first 10 items; the feed carries 29 — every topic ranked 11+ was invisible).
+- **GitHub search `per_page` 30 → 100**: wider candidate surface over the ~44k repos created per 2h window. Deliberately still no `sort` param: GitHub repo search silently ignores `sort=created` (verified 2026-12-07 — asc/desc return identical result sets), so results remain best-match; `references/sources.md` documents the evidence.
+- **Legs run in parallel by default**: thread pool with per-leg output buffers replayed in the original order — section order and content structure are unchanged (verified by serial/parallel diff). Full-run wall time 22.0s → 13.9s with all seven legs.
+
+### Fixed
+- **Standardized transient-failure retry**: HF, key-org, NodeLoc and OpenRouter fetches now retry once before reporting FAILED (GitHub search already did). Verified by fault injection: a one-off failure recovers with full data; a hard failure still prints FAILED after exactly two attempts.
+
+### Not shipped
+- **ModelScope leg — cut at the verification gate.** The single-model API works and carries `CreatedTime`, but no global model-list endpoint could be verified (list/owner-list/dolphin routes all 404, POST timed out, 2026-12-07). Per the plan's rule, an unverified endpoint is not shipped on a guess.
+
 ## [1.1.3] - 2026-12-07
 
 ### Fixed

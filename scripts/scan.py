@@ -4,6 +4,7 @@
 Scans primary sources for fresh AI candidates:
   - Hugging Face newest models / spaces (API, keyword-scored)
   - GitHub repositories created in the last N hours (Search API + key orgs)
+  - OpenRouter newest models (public catalog API, keyword-scored)
   - linux.do welfare board RSS (Cloudflare-guarded; falls back to stealth route)
   - NodeLoc Discourse JSON (latest topic list)
 
@@ -13,9 +14,12 @@ Candidates are leads, not hits — verify at primary source and apply triage.md.
 Usage: python3 scan.py [--hours 2] [--seen <path>] [--no-score] [--skip hf,github,...]
 """
 import argparse
+import contextlib
+import io
 import json
 import re
 import os
+import threading
 import time
 import sys
 import urllib.parse
@@ -58,6 +62,19 @@ except Exception:
             return r.read()
 
 print(f"[transport] {_TRANSPORT}")
+
+
+def _get_retry(url, timeout=30):
+    # One retry on transient failure (same policy github_search already had);
+    # failure semantics unchanged — callers still see the exception after the
+    # second attempt and print their FAILED line.
+    last = None
+    for _attempt in range(2):
+        try:
+            return _get(url, timeout=timeout)
+        except Exception as e:
+            last = e
+    raise last
 
 # --- Keyword scoring for HF candidates ---
 # Score is a preliminary sort signal only; triage.md rules remain authoritative.
@@ -113,7 +130,7 @@ def hf(kind, hours=2, show=30, fetch_limit=1000, no_score=False, seen_links=None
     # print only the top `show` so output size stays bounded.
     url = f"https://huggingface.co/api/{kind}?sort=createdAt&direction=-1&limit={fetch_limit}"
     try:
-        raw = _get(url)
+        raw = _get_retry(url)
     except Exception as e:
         print(f"\n== HF {kind} FAILED ({e}) ==")
         return []
@@ -169,7 +186,11 @@ def hf(kind, hours=2, show=30, fetch_limit=1000, no_score=False, seen_links=None
 def github_search(hours):
     since = (datetime.now(timezone.utc) - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%SZ")
     q = urllib.parse.quote(f"created:>{since}")
-    url = f"https://api.github.com/search/repositories?q={q}&per_page=30"
+    # v1.2.0: per_page 30 -> 100 (wider candidate surface over the ~44k repos
+    # created per 2h window). No sort param on purpose: GitHub repo search
+    # silently IGNORES sort=created (verified 2026-12-07: asc and desc return
+    # identical result sets), so results stay best-match — do not re-add it.
+    url = f"https://api.github.com/search/repositories?q={q}&per_page=100"
     raw = None
     last_err = None
     for _attempt in range(2):  # one retry: this endpoint drops connections intermittently
@@ -186,7 +207,7 @@ def github_search(hours):
     except Exception as e:
         print(f"\n== GitHub search JSON PARSE FAILED ({e}); retry later or check org release pages ==")
         return
-    print(f"\n== GitHub repos created since {since} (best match) ==")
+    print(f"\n== GitHub repos created since {since} (best match, top 100) ==")
     for r in data.get("items", []):
         print(f"- {r['created_at']}  {r['full_name']}  stars={r['stargazers_count']}  {r.get('description') or ''}")
 
@@ -196,7 +217,7 @@ def github_orgs(orgs):
     for org in orgs:
         url = f"https://api.github.com/orgs/{org}/repos?sort=created&direction=desc&per_page=3"
         try:
-            raw = _get(url)
+            raw = _get_retry(url)
         except Exception as e:
             print(f"- {org}: FETCH FAILED ({e})")
             continue
@@ -214,6 +235,57 @@ def github_orgs(orgs):
                   f"stars={r.get('stargazers_count', 0)}  {r.get('description') or ''}")
 
 
+def openrouter(hours=2, show=30, no_score=False, seen_links=None):
+    # v1.2.0 new leg: OpenRouter model catalog (no auth). Catches API-first /
+    # stealth releases that never appear on HF; open-weight listings trail HF
+    # (cross-checked 2026-12-07: Qwen4-35B-A3B HF 12-03 vs OR 12-04).
+    url = "https://openrouter.ai/api/v1/models"
+    try:
+        raw = _get_retry(url)
+    except Exception as e:
+        print(f"\n== OpenRouter FAILED ({e}) ==")
+        return []
+    try:
+        items = json.loads(raw).get("data", [])
+    except Exception as e:
+        print(f"\n== OpenRouter FAILED (JSON parse: {e}) ==")
+        return []
+    print(f"\n== OpenRouter newest models ==")
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+    seen_count = 0
+    rows = []
+    for it in items:
+        cid = it.get("id", "?")
+        ts = it.get("created")
+        try:
+            created_dt = datetime.fromtimestamp(ts, tz=timezone.utc) if ts else None
+        except Exception:
+            created_dt = None
+        if created_dt is not None and created_dt < cutoff:
+            continue
+        created = created_dt.strftime("%Y-%m-%dT%H:%M:%SZ") if created_dt else "?"
+        link = f"https://openrouter.ai/{cid}"
+        is_seen = bool(seen_links and link in seen_links)
+        if is_seen:
+            seen_count += 1
+        rows.append((_score(cid), created, cid, link, is_seen))
+    if no_score:
+        rows.sort(key=lambda r: r[1], reverse=True)
+        for s, created, cid, link, is_seen in rows[:show]:
+            tag = " [seen]" if is_seen else ""
+            print(f"- {created}  {cid}{tag}")
+    else:
+        rows.sort(key=lambda r: r[0], reverse=True)
+        for s, created, cid, link, is_seen in rows[:show]:
+            tag = " [seen]" if is_seen else ""
+            print(f"- score={s:+d}  {created}  {cid}{tag}")
+    print(f"  [openrouter-window] {len(rows)} models in last {hours}h, "
+          f"showing top {min(show, len(rows))}" + (" by time" if no_score else " by score"))
+    if seen_count:
+        print(f"  [seen-filter] skipped {seen_count} already-seen model(s)")
+    return rows
+
+
 def nodeloc():
     # Production route (same as freebie-radar collect.py): the RSS feed works
     # from our egress; the Discourse latest.json endpoint returns 404 here
@@ -221,7 +293,7 @@ def nodeloc():
     url = "https://www.nodeloc.com/latest.rss"
     print(f"\n== NodeLoc latest ({url}) ==")
     try:
-        raw = _get(url)
+        raw = _get_retry(url)
     except Exception as e:
         print(f"NodeLoc FETCH FAILED ({e}). Fall back to manual site check or forum search.")
         return
@@ -230,7 +302,8 @@ def nodeloc():
     except Exception as e:
         print(f"NodeLoc RSS PARSE FAILED ({e}).")
         return
-    items = list(root.iter("item"))[:10]
+    items = list(root.iter("item"))  # v1.2.0: print the whole feed (was [:10],
+    # which hid every topic ranked 11+; feed measured at 29 items, 2026-12-07)
     if not items:
         print("No items returned — feed shape may have changed.")
         return
@@ -300,61 +373,129 @@ def welfare_rss():
         print(f"- {date}  {title}  {link}")
 
 
+class _ThreadStdout:
+    """stdout proxy for parallel legs: writes from a worker thread go to that
+    thread's buffer; writes from the main thread pass through. Legs keep
+    printing exactly as before; main replays buffers in the original order,
+    so parallel output is byte-identical in structure to serial output."""
+
+    def __init__(self, real):
+        self._real = real
+        self._buffers = {}
+
+    def register(self, buf):
+        self._buffers[threading.get_ident()] = buf
+
+    def write(self, s):
+        buf = self._buffers.get(threading.get_ident())
+        if buf is not None:
+            return buf.write(s)
+        return self._real.write(s)
+
+    def flush(self):
+        self._real.flush()
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--hours", type=int, default=2, help="Lookback window in hours (HF + GitHub)")
     ap.add_argument("--seen", default=None, help="Path to seen-file (event|link|time per line)")
     ap.add_argument("--no-score", action="store_true", help="Disable HF keyword scoring; restore time-order output")
-    ap.add_argument("--skip", default="", help="Comma-separated sources to skip: hf,github,orgs,nodeloc,rss")
+    ap.add_argument("--skip", default="", help="Comma-separated sources to skip: hf,github,orgs,openrouter,nodeloc,rss")
+    ap.add_argument("--serial", action="store_true", help="Run legs sequentially (default: parallel, output order unchanged)")
     args = ap.parse_args()
 
     skip = {s.strip() for s in args.skip.split(",") if s.strip()}
     seen_links = _load_seen(args.seen) if args.seen else set()
+    ORGS = [
+        "openai", "anthropics", "google-deepmind", "xai-org", "meta-llama",
+        "mistralai", "deepseek-ai", "QwenLM", "MoonshotAI",
+    ]
 
-    if "hf" not in skip:
+    def leg_hf():
+        if "hf" in skip:
+            print("[skip] hf")
+            return
         for kind in ("models", "spaces"):
             try:
                 hf(kind, hours=args.hours, seen_links=seen_links, no_score=args.no_score)
             except Exception as e:
                 print(f"\n== HF {kind} FAILED ({e}) ==")
-    else:
-        print("[skip] hf")
 
-    if "github" not in skip:
+    def leg_github():
+        if "github" in skip:
+            print("[skip] github")
+            return
         try:
             github_search(args.hours)
         except Exception as e:
             print(f"\n== GitHub search FAILED ({e}) ==")
-    else:
-        print("[skip] github")
 
-    if "orgs" not in skip:
-        ORGS = [
-            "openai", "anthropics", "google-deepmind", "xai-org", "meta-llama",
-            "mistralai", "deepseek-ai", "QwenLM", "MoonshotAI",
-        ]
+    def leg_orgs():
+        if "orgs" in skip:
+            print("[skip] orgs")
+            return
         try:
             github_orgs(ORGS)
         except Exception as e:
             print(f"\n== GitHub orgs FAILED ({e}) ==")
-    else:
-        print("[skip] orgs")
 
-    if "nodeloc" not in skip:
+    def leg_openrouter():
+        if "openrouter" in skip:
+            print("[skip] openrouter")
+            return
+        try:
+            openrouter(hours=args.hours, seen_links=seen_links, no_score=args.no_score)
+        except Exception as e:
+            print(f"\n== OpenRouter FAILED ({e}) ==")
+
+    def leg_nodeloc():
+        if "nodeloc" in skip:
+            print("[skip] nodeloc")
+            return
         try:
             nodeloc()
         except Exception as e:
             print(f"\n== NodeLoc FAILED ({e}) ==")
-    else:
-        print("[skip] nodeloc")
 
-    if "rss" not in skip:
+    def leg_rss():
+        if "rss" in skip:
+            print("[skip] rss")
+            return
         try:
             welfare_rss()
         except Exception as e:
             print(f"\n== linux.do RSS FAILED ({e}) ==")
-    else:
-        print("[skip] rss")
+
+    legs = [leg_hf, leg_github, leg_orgs, leg_openrouter, leg_nodeloc, leg_rss]
+    if args.serial:
+        for leg in legs:
+            leg()
+        return
+
+    proxy = _ThreadStdout(sys.stdout)
+    buffers = [io.StringIO() for _ in legs]
+
+    def runner(i, leg):
+        proxy.register(buffers[i])
+        with contextlib.redirect_stdout(proxy):
+            leg()
+
+    old_stdout = sys.stdout
+    sys.stdout = proxy
+    try:
+        threads = [threading.Thread(target=runner, args=(i, leg)) for i, leg in enumerate(legs)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+    finally:
+        sys.stdout = old_stdout
+    for buf in buffers:
+        sys.stdout.write(buf.getvalue())
 
 
 if __name__ == "__main__":

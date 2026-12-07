@@ -13,9 +13,9 @@
 
 - 仓库搜索 API（created 时间窗口查询，无 sort 参数）：
   ```
-  https://api.github.com/search/repositories?q=created:>YYYY-MM-DDTHH:MM:SSZ&per_page=30
+  https://api.github.com/search/repositories?q=created:>YYYY-MM-DDTHH:MM:SSZ&per_page=100
   ```
-  日期和时间戳按本轮扫描窗口的起算时刻填写。**不添加 sort 参数**，因为 GitHub Search API 不支持 `sort=created`；去掉 sort 后 API 按 best match 排序，配合紧致的 created 时间窗口可以可靠地捞出新仓。`per_page` 保持 30。
+  日期和时间戳按本轮扫描窗口的起算时刻填写。**不添加 sort 参数**：GitHub 仓库搜索会静默忽略 `sort=created`（2026-12-07 实测 asc/desc 返回完全相同结果集），加了也只会误导读代码的人；API 按 best match 排序，配合紧致的 created 时间窗口捞新仓。`per_page` 自 v1.2.0 起为 100（原 30）。
 - 主要 AI 厂商与热门开源组织的新仓库、新 Release、新版本标签。
 - 坑：本机出口下 GitHub Search API 偶发空返回/超时——空返回不等于没有新仓，换时段重试或改查重点组织的 releases 页，不要把接口故障报成「无命中」。
 - 重点组织最新仓库（补充路线）：
@@ -23,6 +23,12 @@
   https://api.github.com/orgs/<org>/repos?sort=created&direction=desc&per_page=3
   ```
   内置 orgs：openai、anthropics、google-deepmind、xai-org、meta-llama、mistralai、deepseek-ai、QwenLM、MoonshotAI。逐个拉取，单个组织失败不影响其余。
+
+## 2.5 OpenRouter 模型目录（v1.2.0 新增）
+
+- 列表入口（免登录免 key）：`https://openrouter.ai/api/v1/models`，返回全目录（2026-12-07 实测 464 个），每条带 `created` Unix 时间戳，scan.py 按窗口过滤＋关键词打分，输出格式与 HF 腿同构，链接为 `https://openrouter.ai/<id>`。
+- 定位：补 API 首发面——API 独占/stealth 模型（如 stealth 系列）只有这里有；开放权重上架比 HF 慢约一天（Qwen4-35B-A3B：HF 12-03 02:45Z vs OpenRouter 12-04 02:21Z，实测），不替代 HF。
+- 坑：目录更新是批量的，2 小时窗口内为 0 条属正常（最近一批 2026-12-04），不要把 0 报成接口故障；先看目录最新 `created` 再下结论。
 
 ## 3. 厂商一手公告
 
@@ -42,7 +48,7 @@ OpenAI、Anthropic、Google DeepMind、xAI、Meta、Mistral、DeepSeek、Qwen、
 
 - 最新帖列表页直接读；免费 API/VPS 帖密度高，但旧帖翻新常见——**先看发帖时间**，11 月的旧帖不算新窗口。
 - NodeLoc 帖里的渠道也要回官网核价：官网定价页/定价 API 写 $0 才算免费，帖子标题不作数。
-- 列表入口（现行可用路线，2026-12-06 实测）：`https://www.nodeloc.com/latest.rss`（RSS，普通 UA 直拉即可，freebie-radar collect.py 同款路线）。
+- 列表入口（现行可用路线，2026-12-06 实测）：`https://www.nodeloc.com/latest.rss`（RSS，普通 UA 直拉即可，freebie-radar collect.py 同款路线）。feed 实测 29 条（2026-12-07）；scan.py 自 v1.2.0 起全量打印（此前只打印前 10 条，11 名开外全盲）。
 - 注意：Discourse 的 `latest.json` 从本机出口访问返回 404（2026-12-06 两次实测），不要用它拉列表。
 - 单帖正文：`https://www.nodeloc.com/t/<id>.json`，正文在 `post_stream.posts[0].cooked`（HTML 格式）。
 - 链接选型：`/t/<id>` 数字 id 形式（稳定，Discourse 原生支持）；slug 版 `/t/<slug>/<id>` 亦可，但 slug 可能随改题变化。
