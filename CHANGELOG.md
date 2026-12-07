@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 Dates are in ISO 8601 (YYYY-MM-DD).
 
+## [1.1.2] - 2026-12-07
+
+Two bugs found by the replay bench (a frozen-snapshot exam that replays past watch windows against ground truth):
+
+### Fixed
+- HF fetch was structurally blind: `limit=30` covered only ~10 minutes of uploads (measured 134–189 new models/hour), so anything older inside the lookback window could never be seen — a top-lab release ranked #45 fourteen minutes after upload in the exam window. `hf()` now fetches a deep page (API `limit=1000`), keeps everything inside the `--hours` window, scores all of it, and prints the top 30 by score with a `[hf-window]` coverage line (plus a truncation warning if the fetch cap is ever hit inside the window).
+- Space links were built as `huggingface.co/<id>`, missing the `/spaces/` segment; every Space link in the output was wrong. Links are now kind-aware.
+
+### Changed
+- `--hours` now drives the HF legs as well as GitHub search (help text updated).
+
 ## [1.1.1] - 2026-12-06
 
 Production-route fixes: the scanner now matches the routes that actually work in the production watch environment, instead of the routes that only worked on paper.

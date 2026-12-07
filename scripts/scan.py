@@ -89,8 +89,13 @@ def _load_seen(path):
 
 # --- Sources ---
 
-def hf(kind, limit=30, no_score=False, seen_links=None):
-    url = f"https://huggingface.co/api/{kind}?sort=createdAt&direction=-1&limit={limit}"
+def hf(kind, hours=2, show=30, fetch_limit=1000, no_score=False, seen_links=None):
+    # v1.1.2 fix: the old limit=30 only covered ~10 minutes of HF uploads
+    # (measured 134-189/hour in the replay bench), so anything older was
+    # structurally invisible. Fetch a deep page (API allows limit=1000),
+    # keep everything inside the lookback window, score all of it, and
+    # print only the top `show` so output size stays bounded.
+    url = f"https://huggingface.co/api/{kind}?sort=createdAt&direction=-1&limit={fetch_limit}"
     try:
         raw = _get(url)
     except Exception as e:
@@ -98,28 +103,48 @@ def hf(kind, limit=30, no_score=False, seen_links=None):
         return []
     items = json.loads(raw)
     print(f"\n== HF newest {kind} ==")
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+    base = "https://huggingface.co/spaces/" if kind == "spaces" else "https://huggingface.co/"
     seen_count = 0
     rows = []
     for it in items:
         cid = it.get("id", "?")
         created = it.get("createdAt", "?")
+        try:
+            created_dt = datetime.fromisoformat(created.replace("Z", "+00:00"))
+        except Exception:
+            created_dt = None
+        if created_dt is not None and created_dt < cutoff:
+            continue
         downloads = it.get("downloads", "-")
         likes = it.get("likes", "-")
-        link = f"https://huggingface.co/{cid}"
+        link = f"{base}{cid}"
         is_seen = bool(seen_links and link in seen_links)
         if is_seen:
             seen_count += 1
         rows.append((_score(cid), created, cid, downloads, likes, link, is_seen))
+    truncated = False
+    if len(items) >= fetch_limit and rows and rows[-1][1] != "?":
+        try:
+            oldest = datetime.fromisoformat(items[-1].get("createdAt", "").replace("Z", "+00:00"))
+            truncated = oldest >= cutoff
+        except Exception:
+            truncated = False
     if no_score:
         rows.sort(key=lambda r: r[1], reverse=True)
-        for s, created, cid, downloads, likes, link, is_seen in rows:
+        for s, created, cid, downloads, likes, link, is_seen in rows[:show]:
             tag = " [seen]" if is_seen else ""
             print(f"- {created}  {cid}  downloads={downloads} likes={likes}{tag}")
     else:
         rows.sort(key=lambda r: r[0], reverse=True)
-        for s, created, cid, downloads, likes, link, is_seen in rows:
+        for s, created, cid, downloads, likes, link, is_seen in rows[:show]:
             tag = " [seen]" if is_seen else ""
             print(f"- score={s:+d}  {created}  {cid}  downloads={downloads} likes={likes}{tag}")
+    print(f"  [hf-window] {len(rows)} {kind} in last {hours}h, showing top {min(show, len(rows))}"
+          + (" by time" if no_score else " by score"))
+    if truncated:
+        print(f"  [hf-window] WARNING: fetch cap {fetch_limit} reached inside the window; "
+              f"older items in this window were not fetched")
     if seen_count:
         print(f"  [seen-filter] skipped {seen_count} already-seen {kind}(s)")
     return rows
@@ -261,7 +286,7 @@ def welfare_rss():
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--hours", type=int, default=2, help="GitHub lookback window in hours")
+    ap.add_argument("--hours", type=int, default=2, help="Lookback window in hours (HF + GitHub)")
     ap.add_argument("--seen", default=None, help="Path to seen-file (event|link|time per line)")
     ap.add_argument("--no-score", action="store_true", help="Disable HF keyword scoring; restore time-order output")
     ap.add_argument("--skip", default="", help="Comma-separated sources to skip: hf,github,orgs,nodeloc,rss")
@@ -273,7 +298,7 @@ def main():
     if "hf" not in skip:
         for kind in ("models", "spaces"):
             try:
-                hf(kind, seen_links=seen_links, no_score=args.no_score)
+                hf(kind, hours=args.hours, seen_links=seen_links, no_score=args.no_score)
             except Exception as e:
                 print(f"\n== HF {kind} FAILED ({e}) ==")
     else:
