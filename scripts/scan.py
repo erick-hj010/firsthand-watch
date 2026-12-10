@@ -16,6 +16,8 @@ Scans primary sources for fresh AI candidates:
   - v1.4.0: Korean dual source — Clien 알뜰구매 board (HTML parse, no
     official RSS exists) and Ruliweb 핫딜 board 1020 (official RSS),
     both keyword-filtered; with ppomppu they form the KR trio.
+  - v1.5.0: Slickdeals search-RSS keyword feeds + HotUKDeals new-deals
+    RSS, English keyword-filtered (free-subscription hunting).
 
 Transport: prefers curl_cffi (Chrome impersonation); falls back to stdlib urllib.
 Candidates are leads, not hits — verify at primary source and apply triage.md.
@@ -563,6 +565,89 @@ def ruliweb():
           f"{len(matched)} passed keyword filter")
 
 
+# Phrase-level only: bare "free"/"premium" drown in free-shipping and
+# grocery Subscribe-&-Save noise (verified on first live run 2026-12-11:
+# 43/50 passed, nearly all retail). Shipping forms are stripped first.
+_EN_KEYWORDS = ["free subscription", "subscription free", "free trial",
+                "trial free", "months free", "free months", "free year",
+                "year free", "free premium", "premium free", "free plan",
+                "free tier", "free membership", "free access", "free pro",
+                "free account", "free credit", "vpn", "lifetime deal",
+                "free for life", "free forever"]
+_EN_NEGATIVE = ["steam", "epic games", "xbox", "playstation", "nintendo",
+                "game pass", "ps5", "ps4"]
+
+
+def _en_filter(items):
+    # Same operator rule as the KR legs: game-platform freebies are noise
+    # unless the title says adult.
+    out = []
+    for t, l, d in items:
+        low = (t.lower().replace("free shipping", "").replace("free delivery", "")
+               .replace("free s&h", "").replace("free s/h", "")
+               .replace("free c&c", ""))
+        if "adult" not in low and any(k in low for k in _EN_NEGATIVE):
+            continue
+        if any(k in low for k in _EN_KEYWORDS):
+            out.append((t, l, d))
+    return out
+
+
+_SLICKDEALS_QUERIES = ["free subscription", "free trial", "free months"]
+
+
+def slickdeals():
+    # v1.5.0 new leg: Slickdeals (US) official search RSS — one feed per
+    # keyword query, merged and deduped by link (25 items/feed, ~18h span,
+    # verified 2026-12-11). Search matching is loose, so titles still go
+    # through the English keyword filter; counts self-reported.
+    print(f"\n== Slickdeals search RSS (US, keyword-filtered) ==")
+    seen_links, items = set(), []
+    for q in _SLICKDEALS_QUERIES:
+        url = ("https://slickdeals.net/newsearch.php?q="
+               + urllib.parse.quote_plus(q) + "&rss=1")
+        try:
+            feed = _rss_items(url)
+        except Exception as e:
+            print(f"- [q={q}] FETCH/PARSE FAILED ({e})")
+            continue
+        for t, l, d in feed:
+            if l not in seen_links:
+                seen_links.add(l)
+                items.append((t, l, d))
+    if not items:
+        print("No items returned — feed shape may have changed.")
+        return
+    matched = _en_filter(items)
+    for title, link, date in matched:
+        print(f"- {date}  [slickdeals] {title}  {link}")
+    print(f"  [slickdeals] {len(items)} items across "
+          f"{len(_SLICKDEALS_QUERIES)} keyword feeds, "
+          f"{len(matched)} passed keyword filter")
+
+
+def hotukdeals():
+    # v1.5.0 new leg: HotUKDeals (UK) official new-deals RSS (30 items,
+    # ~35min span at verification 2026-12-11 — an hourly scan can miss
+    # items between windows; accepted, the leg is a supplement). No
+    # search RSS exists (probed 404), so keyword filtering is local.
+    url = "https://www.hotukdeals.com/rss/new"
+    print(f"\n== HotUKDeals new deals (UK, keyword-filtered) ({url}) ==")
+    try:
+        items = _rss_items(url)
+    except Exception as e:
+        print(f"HotUKDeals FETCH/PARSE FAILED ({e})")
+        return
+    if not items:
+        print("No items returned — feed shape may have changed.")
+        return
+    matched = _en_filter(items)
+    for title, link, date in matched:
+        print(f"- {date}  [hotukdeals] {title}  {link}")
+    print(f"  [hotukdeals] {len(items)} items in feed, "
+          f"{len(matched)} passed keyword filter")
+
+
 # Telegram public channels (Indonesian VPS / freebie-API scene), verified
 # 2026-12-10 via the t.me/s/<channel> web preview (no login). Edit this
 # list to add/remove channels; a dead channel prints FAILED for itself only.
@@ -752,7 +837,7 @@ def main():
     ap.add_argument("--hours", type=int, default=2, help="Lookback window in hours (HF + GitHub)")
     ap.add_argument("--seen", default=None, help="Path to seen-file (event|link|time per line)")
     ap.add_argument("--no-score", action="store_true", help="Disable HF keyword scoring; restore time-order output")
-    ap.add_argument("--skip", default="", help="Comma-separated sources to skip: hf,github,orgs,openrouter,nodeloc,rss,lowendbox,v2ex,nodeseek,ppomppu,clien,ruliweb,telegram,hatena,qiita,zenn,lowendtalk")
+    ap.add_argument("--skip", default="", help="Comma-separated sources to skip: hf,github,orgs,openrouter,nodeloc,rss,lowendbox,v2ex,nodeseek,ppomppu,clien,ruliweb,slickdeals,hotukdeals,telegram,hatena,qiita,zenn,lowendtalk")
     ap.add_argument("--serial", action="store_true", help="Run legs sequentially (default: parallel, output order unchanged)")
     args = ap.parse_args()
 
@@ -872,6 +957,24 @@ def main():
         except Exception as e:
             print(f"\n== Ruliweb FAILED ({e}) ==")
 
+    def leg_slickdeals():
+        if "slickdeals" in skip:
+            print("[skip] slickdeals")
+            return
+        try:
+            slickdeals()
+        except Exception as e:
+            print(f"\n== Slickdeals FAILED ({e}) ==")
+
+    def leg_hotukdeals():
+        if "hotukdeals" in skip:
+            print("[skip] hotukdeals")
+            return
+        try:
+            hotukdeals()
+        except Exception as e:
+            print(f"\n== HotUKDeals FAILED ({e}) ==")
+
     def leg_telegram():
         if "telegram" in skip:
             print("[skip] telegram")
@@ -919,7 +1022,7 @@ def main():
 
     legs = [leg_hf, leg_github, leg_orgs, leg_openrouter, leg_nodeloc, leg_rss,
             leg_lowendbox, leg_v2ex, leg_nodeseek, leg_ppomppu, leg_clien,
-            leg_ruliweb, leg_telegram,
+            leg_ruliweb, leg_slickdeals, leg_hotukdeals, leg_telegram,
             leg_hatena, leg_qiita, leg_zenn, leg_lowendtalk]
     if args.serial:
         for leg in legs:

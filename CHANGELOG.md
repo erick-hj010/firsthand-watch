@@ -3,6 +3,32 @@
 All notable changes to this project will be documented in this file.
 Dates are in ISO 8601 (YYYY-MM-DD).
 
+## [1.5.0] - 2026-12-11
+
+Free-subscription coverage release (user request, 2026-12-11): the two
+biggest English-language deal communities join as keyword legs. Existing
+legs unchanged; full run verified: 20 sections, exit 0, zero FAILED.
+
+### Added
+- **Slickdeals leg** (`--skip slickdeals`): official search RSS, three
+  keyword feeds (free subscription / free trial / free months, 25 items
+  each, ~18h span) merged and deduped by link, then local phrase-level
+  filtering. Site search matching is loose (subscription hits grocery
+  Subscribe & Save); the first live run with bare free/premium keywords
+  passed 43/50, nearly all retail free-shipping noise — fixed before
+  shipping by phrase-level keywords (free subscription, months free,
+  free trial, free premium, ...) with shipping forms stripped first.
+  Game-platform tags negative-filtered like the KR legs (adult exempt).
+- **HotUKDeals leg** (`--skip hotukdeals`): official new-deals RSS
+  (30 items, ~35min span — an hourly scan can miss inter-window items;
+  documented as a supplement, not a primary). No search RSS exists
+  (probed 404); same local English phrase filter.
+
+### Docs
+- `references/sources.md` §8: international legs eleven → thirteen,
+  Slickdeals/HotUKDeals entries with the noise pitfalls. SKILL.md/README
+  (EN/CN) synced; `--skip` enum extended.
+
 ## [1.4.1] - 2026-12-11
 
 ### Changed
