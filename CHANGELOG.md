@@ -3,6 +3,11 @@
 All notable changes to this project will be documented in this file.
 Dates are in ISO 8601 (YYYY-MM-DD).
 
+## [1.3.2] - 2026-12-11
+
+### Changed
+- **Claimability rule: no card filter at capture, second-pass screening decides the push** (user rule, 2026-12-11; supersedes the 2026-12-04 tiers): card-required candidates are discovered, verified and recorded like any other — the card requirement is no longer a capture-stage filter. At report/push time a second pass applies: no-card claimable first; card-required but fat (large trial credits, hot limited-time freebies, big vendor promos) still goes to TG labeled 「绑卡」; card-required and not fat is record-only. The operator's own claiming stays no-card-first; card-required items are traffic material, not default claims. Docs-only change (`references/triage.md`, `SKILL.md`, README); scanner behavior unchanged.
+
 ## [1.3.1] - 2026-12-10
 
 Coverage follow-up to v1.3.0: the two items that research (2026-12-10)
