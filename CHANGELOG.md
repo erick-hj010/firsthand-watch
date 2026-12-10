@@ -3,6 +3,35 @@
 All notable changes to this project will be documented in this file.
 Dates are in ISO 8601 (YYYY-MM-DD).
 
+## [1.4.0] - 2026-12-11
+
+Korean dual-source release, from the 2026-12-11 hard-source research
+(20 candidates across 10 countries; criterion: famous + hard to scrape +
+big, claimable wool). Existing legs unchanged; the two new legs are
+purely additive, parallel/retry/buffered like the rest, independently
+skippable. Full run verified 2026-12-11: 18 sections, exit 0, zero FAILED.
+
+### Added
+- **Clien leg** (`--skip clien`): 클리앙 알뜰구매 (jirum) board — Korea's
+  top IT community deals board, highest subscription/software/VPN density
+  of the KR sources. It has **no official RSS and no RSSHub/RSS-Bridge
+  route** (verified 2026-12-10/11; only third-party re-made feeds exist,
+  not depended on), so the leg parses the board list HTML directly
+  (31 rows/page: title/link/timestamp, verified live). Korean keyword
+  filter (무료/구독/프리미엄/크레딧/VPN/VPS/API/서버/호스팅/도메인/클라우드)
+  with free-shipping forms of 무료 (무료배송, "(N원/무료)", 미국내무료)
+  stripped before matching; filter counts self-reported per run.
+- **Ruliweb leg** (`--skip ruliweb`): 루리웹 핫딜 board 1020 official
+  RSS 2.0 (`bbs.ruliweb.com/market/board/1020/rss`, 28 items verified),
+  same Korean keyword filter and self-reported counts. With ppomppu the
+  three form the KR trio.
+
+### Docs
+- `references/sources.md` §8: international legs nine → eleven; Clien
+  entry rewritten from "not shipped" to the shipped HTML-parse route;
+  Ruliweb entry added. SKILL.md/README (EN/CN) source lists synced;
+  `--skip` enum extended with `clien,ruliweb`.
+
 ## [1.3.2] - 2026-12-11
 
 ### Changed

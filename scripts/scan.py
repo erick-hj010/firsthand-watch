@@ -13,6 +13,9 @@ Scans primary sources for fresh AI candidates:
   - v1.3.1: Japanese clue-only legs (Hatena Bookmark IT hotentry, Qiita
     popular items, Zenn feed) and LowEndTalk offers via a Singapore-egress
     collector cache (local egress is Cloudflare-blocked; see lowendtalk()).
+  - v1.4.0: Korean dual source — Clien 알뜰구매 board (HTML parse, no
+    official RSS exists) and Ruliweb 핫딜 board 1020 (official RSS),
+    both keyword-filtered; with ppomppu they form the KR trio.
 
 Transport: prefers curl_cffi (Chrome impersonation); falls back to stdlib urllib.
 Candidates are leads, not hits — verify at primary source and apply triage.md.
@@ -477,6 +480,81 @@ def ppomppu():
               f"{len(matched)} passed keyword filter")
 
 
+_KR_KEYWORDS = ["무료", "구독", "프리미엄", "크레딧", "vpn", "vps", "api",
+                "서버", "호스팅", "도메인", "클라우드"]
+
+
+def _kr_filter(items):
+    # 무료 also means free shipping (무료배송, "(21,402원/무료)", 미국내무료);
+    # strip those shipping forms before matching so only real freebies pass.
+    out = []
+    for t, l, d in items:
+        cleaned = (t.lower().replace("무료배송", "").replace("/무료)", ")")
+                   .replace("내무료", ""))
+        if any(k in cleaned for k in _KR_KEYWORDS):
+            out.append((t, l, d))
+    return out
+
+
+def clien():
+    # v1.4.0 new leg: Clien (클리앙) 알뜰구매/jirum board — Korea's top IT
+    # community deals board, highest subscription/software/VPN density of
+    # the KR sources (research 2026-12-11). No official RSS exists and
+    # neither RSSHub nor RSS-Bridge has a route; the board page itself
+    # answers plain 200, so parse the list HTML directly (31 rows/page,
+    # verified 2026-12-11). Keyword-filtered like ppomppu, with free-
+    # shipping forms of 무료 stripped before matching (see _kr_filter).
+    url = "https://www.clien.net/service/board/jirum"
+    print(f"\n== Clien 알뜰구매 (KR, keyword-filtered) ({url}) ==")
+    import html as _html
+    try:
+        raw = _get_retry(url).decode("utf-8", errors="ignore")
+    except Exception as e:
+        print(f"Clien FETCH FAILED ({e})")
+        return
+    items = []
+    for block in re.split(r'<div class="list_item', raw)[1:]:
+        m = re.search(r'class="list_subject"[^>]*>\s*<a href="([^"]+)"[^>]*>(.*?)</a>',
+                      block, re.S)
+        if not m:
+            continue
+        t = re.search(r'class="timestamp"[^>]*>([^<]+)<', block)
+        title = re.sub(r"\s+", " ",
+                       re.sub(r"<[^>]+>", " ", _html.unescape(m.group(2)))).strip()
+        link = "https://www.clien.net" + _html.unescape(m.group(1)).split("?")[0]
+        items.append((title, link, t.group(1).strip() if t else "?"))
+    if not items:
+        print("No rows parsed — board page shape may have changed.")
+        return
+    matched = _kr_filter(items)
+    for title, link, date in matched:
+        print(f"- {date}  [알뜰구매] {title}  {link}")
+    print(f"  [clien-jirum] {len(items)} rows on board page, "
+          f"{len(matched)} passed keyword filter")
+
+
+def ruliweb():
+    # v1.4.0 new leg: Ruliweb (루리웹) 핫딜 board 1020 — official RSS 2.0
+    # at board URL + /rss (28 items, verified 2026-12-11), no RSSHub/
+    # RSS-Bridge route. Game/e-commerce heavy, so keyword-filtered with
+    # the same KR set as Clien; totals self-reported per run.
+    url = "https://bbs.ruliweb.com/market/board/1020/rss"
+    print(f"\n== Ruliweb 핫딜 (KR, keyword-filtered) ({url}) ==")
+    try:
+        items = _rss_items(url)
+    except Exception as e:
+        print(f"Ruliweb FETCH/PARSE FAILED ({e})")
+        return
+    if not items:
+        print("No items returned — feed shape may have changed.")
+        return
+    matched = _kr_filter(items)
+    for title, link, date in matched:
+        print(f"- {date}  [핫딜] {title}  {link}")
+    print(f"  [ruliweb-1020] {len(items)} items in feed, "
+          f"{len(matched)} passed keyword filter")
+
+
 # Telegram public channels (Indonesian VPS / freebie-API scene), verified
 # 2026-12-10 via the t.me/s/<channel> web preview (no login). Edit this
 # list to add/remove channels; a dead channel prints FAILED for itself only.
@@ -666,7 +744,7 @@ def main():
     ap.add_argument("--hours", type=int, default=2, help="Lookback window in hours (HF + GitHub)")
     ap.add_argument("--seen", default=None, help="Path to seen-file (event|link|time per line)")
     ap.add_argument("--no-score", action="store_true", help="Disable HF keyword scoring; restore time-order output")
-    ap.add_argument("--skip", default="", help="Comma-separated sources to skip: hf,github,orgs,openrouter,nodeloc,rss,lowendbox,v2ex,nodeseek,ppomppu,telegram,hatena,qiita,zenn,lowendtalk")
+    ap.add_argument("--skip", default="", help="Comma-separated sources to skip: hf,github,orgs,openrouter,nodeloc,rss,lowendbox,v2ex,nodeseek,ppomppu,clien,ruliweb,telegram,hatena,qiita,zenn,lowendtalk")
     ap.add_argument("--serial", action="store_true", help="Run legs sequentially (default: parallel, output order unchanged)")
     args = ap.parse_args()
 
@@ -768,6 +846,24 @@ def main():
         except Exception as e:
             print(f"\n== ppomppu FAILED ({e}) ==")
 
+    def leg_clien():
+        if "clien" in skip:
+            print("[skip] clien")
+            return
+        try:
+            clien()
+        except Exception as e:
+            print(f"\n== Clien FAILED ({e}) ==")
+
+    def leg_ruliweb():
+        if "ruliweb" in skip:
+            print("[skip] ruliweb")
+            return
+        try:
+            ruliweb()
+        except Exception as e:
+            print(f"\n== Ruliweb FAILED ({e}) ==")
+
     def leg_telegram():
         if "telegram" in skip:
             print("[skip] telegram")
@@ -814,7 +910,8 @@ def main():
             print(f"\n== LowEndTalk FAILED ({e}) ==")
 
     legs = [leg_hf, leg_github, leg_orgs, leg_openrouter, leg_nodeloc, leg_rss,
-            leg_lowendbox, leg_v2ex, leg_nodeseek, leg_ppomppu, leg_telegram,
+            leg_lowendbox, leg_v2ex, leg_nodeseek, leg_ppomppu, leg_clien,
+            leg_ruliweb, leg_telegram,
             leg_hatena, leg_qiita, leg_zenn, leg_lowendtalk]
     if args.serial:
         for leg in legs:

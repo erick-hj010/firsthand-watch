@@ -6,12 +6,12 @@ An AI-agent skill that monitors primary sources for breaking AI news and claimab
 
 ## Why it exists
 
-By the time an item appears in a Chinese-language digest or daily roundup, it has already spread. This skill bypasses the noise by going straight to the source: Hugging Face newest uploads, GitHub new repositories and releases, vendor official announcements, linux.do welfare board, NodeLoc, and — since v1.3.0 — international sources (LowEndBox, V2EX promotions node, NodeSeek, ppomppu, Indonesian Telegram channels), joined in v1.3.1 by LowEndTalk offers and Japanese clue-only feeds (Hatena Bookmark IT, Qiita, Zenn). Every candidate is verified against the primary source, freshness-tested, deduplicated against a seen-file, and delivered with a short post draft that can be copied and published immediately.
+By the time an item appears in a Chinese-language digest or daily roundup, it has already spread. This skill bypasses the noise by going straight to the source: Hugging Face newest uploads, GitHub new repositories and releases, vendor official announcements, linux.do welfare board, NodeLoc, and — since v1.3.0 — international sources (LowEndBox, V2EX promotions node, NodeSeek, ppomppu, Indonesian Telegram channels), joined in v1.3.1 by LowEndTalk offers and Japanese clue-only feeds (Hatena Bookmark IT, Qiita, Zenn), and in v1.4.0 by the Korean dual source (Clien 알뜰구매 board parsed directly — it has no official RSS and no RSSHub/RSS-Bridge route — plus Ruliweb 핫딜 official RSS, both Korean-keyword-filtered). Every candidate is verified against the primary source, freshness-tested, deduplicated against a seen-file, and delivered with a short post draft that can be copied and published immediately.
 
 ## Features
 
 - **Primary-source scan**: Hugging Face newest uploads, GitHub new repositories and releases, vendor official announcements, linux.do welfare board, and NodeLoc — no second-hand digests or daily roundups.
-- **International legs (v1.3.0)**: LowEndBox deal feed, V2EX promotions-node feed, NodeSeek via its RSS mirror, ppomppu (KR) overseas board with Korean keyword filtering and self-reported filter counts, and Indonesian Telegram public channels via the login-free `t.me/s/` preview. Each leg is independently skippable (`--skip lowendbox,v2ex,nodeseek,ppomppu,telegram`) and fails alone without stopping the round.
+- **International legs (v1.3.0)**: LowEndBox deal feed, V2EX promotions-node feed, NodeSeek via its RSS mirror, ppomppu (KR) overseas board with Korean keyword filtering and self-reported filter counts, and Indonesian Telegram public channels via the login-free `t.me/s/` preview. Each leg is independently skippable (`--skip lowendbox,v2ex,nodeseek,ppomppu,clien,ruliweb,telegram`) and fails alone without stopping the round.
 - **More international legs (v1.3.1)**: LowEndTalk offers RSS — Cloudflare blocks the scanner's local egress, so the leg reads a local cache refreshed every 30 min by an ops collector fetching from a Singapore egress (cache pattern mirrors the linux.do leg; direct fetch is only a fallback). Japanese clue-only feeds: Hatena Bookmark IT hotentry (RSS 1.0), Qiita popular items (Atom), Zenn (RSS) — topic-clue sources only; heat never counts as a hit, candidates still go through triage verification. Skippable via `--skip lowendtalk,hatena,qiita,zenn`.
 - **Keyword scoring (HF)**: models and spaces candidates are scored by built-in positive/negative keyword weights to surface high-signal items first; `--no-score` restores time-order output. Score is a preliminary sort signal only — triage rules remain authoritative.
 - **Seen-file deduplication**: `--seen <path>` loads a seen-file and marks already-reported links with `[seen]`, counting skipped items. File not found is treated as empty.
@@ -95,7 +95,7 @@ MIT — see [LICENSE](./LICENSE) for details.
 
 ## 干什么
 
-- **扫源**：Hugging Face 最新上传（含关键词打分）、GitHub 全网新仓 + 重点组织新仓、厂商官方公告、linux.do 福利区、NodeLoc 最新帖、国际源九腿（LowEndBox、LowEndTalk〈SG 出口缓存〉、V2EX 推广节点、NodeSeek 镜像、ppomppu 海外板、印尼 Telegram 公开频道、日本三源〈线索源〉）——只看一手，不看聚合与日报。
+- **扫源**：Hugging Face 最新上传（含关键词打分）、GitHub 全网新仓 + 重点组织新仓、厂商官方公告、linux.do 福利区、NodeLoc 最新帖、国际源十一腿（LowEndBox、LowEndTalk〈SG 出口缓存〉、V2EX 推广节点、NodeSeek 镜像、ppomppu 海外板、클리앙 알뜰구매〈无官方 RSS，板页直解析〉、루리웹 핫딜〈官方 RSS〉、印尼 Telegram 公开频道、日本三源〈线索源〉）——只看一手，不看聚合与日报。
 - **筛选**：真新（约 90 分钟内，或中文圈未传开的「次新」）、一手可核、非自家资产、领取门槛抓取不过滤、二次筛选定推送（免绑卡优先 / 绑卡但肥的标注「绑卡」推 TG / 绑卡不肥只记录 / 靠登录不了的社区账号才能领的跳过）。
 - **去重**：seen 文件记已报事件，命中链接标 `[seen]` 并汇总计数。
 - **交付**：标题＋事实＋抢先理由＋一手链接＋一份可直接发布的帖子草稿；无命中静默，不发空报。

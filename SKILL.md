@@ -1,11 +1,11 @@
 ---
 name: firsthand-watch
-description: Watch first-hand sources (Hugging Face newest uploads, GitHub new repos/releases, OpenRouter new models, vendor official announcements, linux.do welfare board, NodeLoc, plus international legs: LowEndBox, LowEndTalk offers via a Singapore-egress cache, V2EX promotions node, NodeSeek RSS mirror, ppomppu overseas board, Indonesian Telegram public channels, and Japanese clue-only feeds: Hatena Bookmark IT, Qiita, Zenn) for breaking AI news and claimable free offers, verify each hit at the primary source, filter by freshness / claimability / not-already-spread, dedupe against a seen-file, and deliver each hit with a short ready-to-post X (Twitter) draft. Use when asked to monitor first-hand AI news, hunt unspread free API/VPS offers, prepare breaking-news post drafts, or run a recurring first-source watch.
+description: Watch first-hand sources (Hugging Face newest uploads, GitHub new repos/releases, OpenRouter new models, vendor official announcements, linux.do welfare board, NodeLoc, plus international legs: LowEndBox, LowEndTalk offers via a Singapore-egress cache, V2EX promotions node, NodeSeek RSS mirror, ppomppu overseas board, Clien and Ruliweb Korean deal boards, Indonesian Telegram public channels, and Japanese clue-only feeds: Hatena Bookmark IT, Qiita, Zenn) for breaking AI news and claimable free offers, verify each hit at the primary source, filter by freshness / claimability / not-already-spread, dedupe against a seen-file, and deliver each hit with a short ready-to-post X (Twitter) draft. Use when asked to monitor first-hand AI news, hunt unspread free API/VPS offers, prepare breaking-news post drafts, or run a recurring first-source watch.
 ---
 
 ## Summary
 
-A skill for AI agents that monitors primary sources — Hugging Face newest uploads, GitHub new repositories and releases, OpenRouter new models, vendor official announcements, linux.do welfare board, NodeLoc, and international sources (LowEndBox, LowEndTalk offers, V2EX promotions node, NodeSeek, ppomppu, Indonesian Telegram channels, Japanese clue-only feeds) — to surface breaking AI news and claimable free-tier offers faster than second-hand digests. Every candidate is verified at the original source, filtered against built-in triage rules (freshness, relevance, claimability, deduplication), and delivered with a short ready-to-post draft. It scans only first-hand sources, never logs in or posts on the user's behalf, and stays silent when there is nothing genuinely new to report.
+A skill for AI agents that monitors primary sources — Hugging Face newest uploads, GitHub new repositories and releases, OpenRouter new models, vendor official announcements, linux.do welfare board, NodeLoc, and international sources (LowEndBox, LowEndTalk offers, V2EX promotions node, NodeSeek, ppomppu, Clien, Ruliweb, Indonesian Telegram channels, Japanese clue-only feeds) — to surface breaking AI news and claimable free-tier offers faster than second-hand digests. Every candidate is verified at the original source, filtered against built-in triage rules (freshness, relevance, claimability, deduplication), and delivered with a short ready-to-post draft. It scans only first-hand sources, never logs in or posts on the user's behalf, and stays silent when there is nothing genuinely new to report.
 
 # Firsthand Watch（一手源盯守搜索法）
 
@@ -13,7 +13,7 @@ A skill for AI agents that monitors primary sources — Hugging Face newest uplo
 
 ## 工作流（一轮）
 
-1. **扫源**：按 `references/sources.md` 的清单与确切入口逐个扫一遍（HF 最新上传、GitHub 新仓/新 Release、厂商官方公告、OpenRouter 新模型、linux.do 福利区、NodeLoc、国际源九腿，其中日本三源为线索源、只作话题线索）。入口与命令以该文件为准，不要凭记忆拼 URL。
+1. **扫源**：按 `references/sources.md` 的清单与确切入口逐个扫一遍（HF 最新上传、GitHub 新仓/新 Release、厂商官方公告、OpenRouter 新模型、linux.do 福利区、NodeLoc、国际源十一腿，其中日本三源为线索源、只作话题线索）。入口与命令以该文件为准，不要凭记忆拼 URL。
 2. **初筛**：只留同时满足 `references/triage.md` 全部条件的条目（真新、对口、一手可核、非自家资产、领取门槛分档合格）。
 3. **回源核实**：每条必须回到原帖/官网核对发布时间、额度、门槛与有效期；二手转述不作数。传闻标「未证实/传闻」。
 4. **去重**：对照 seen 文件（见 triage.md），已报事件不重复报；只有实质新进展才可再报并标明。
@@ -38,4 +38,4 @@ A skill for AI agents that monitors primary sources — Hugging Face newest uplo
 
 - `references/sources.md` — 源头清单、确切入口、抓取命令与已知坑
 - `references/triage.md` — 准入条件、领取门槛分档、去重规则
-- `scripts/scan.py` — 一轮扫描的辅助脚本（HF 最新模型/Space、GitHub 新仓、OpenRouter、福利 RSS、NodeLoc、国际源九腿拉取；LowEndTalk 腿读运维侧 SG 出口采集缓存，见 sources.md 第 8 节）
+- `scripts/scan.py` — 一轮扫描的辅助脚本（HF 最新模型/Space、GitHub 新仓、OpenRouter、福利 RSS、NodeLoc、国际源十一腿拉取；LowEndTalk 腿读运维侧 SG 出口采集缓存，见 sources.md 第 8 节）
