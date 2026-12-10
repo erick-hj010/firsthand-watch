@@ -481,7 +481,13 @@ def ppomppu():
 
 
 _KR_KEYWORDS = ["무료", "구독", "프리미엄", "크레딧", "vpn", "vps", "api",
-                "서버", "호스팅", "도메인", "클라우드"]
+                "서버", "호스팅", "도메인", "클라우드", "성인"]
+# Game-platform freebies (Epic/Steam/PSN/watch faces) dominate the KR
+# boards by volume and are noise for this watch (operator rule
+# 2026-12-11: games not wanted, adult games excepted). A title hitting a
+# negative tag is dropped unless it also says 성인 (adult).
+_KR_NEGATIVE = ["에픽", "epic", "스팀", "steam", "psn", "플레이스테이션",
+                "닌텐도", "wearos", "스토브", "에셋스토어", "다이렉트게임즈"]
 
 
 def _kr_filter(items):
@@ -491,6 +497,8 @@ def _kr_filter(items):
     for t, l, d in items:
         cleaned = (t.lower().replace("무료배송", "").replace("/무료)", ")")
                    .replace("내무료", ""))
+        if "성인" not in cleaned and any(k in cleaned for k in _KR_NEGATIVE):
+            continue
         if any(k in cleaned for k in _KR_KEYWORDS):
             out.append((t, l, d))
     return out

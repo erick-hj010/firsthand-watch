@@ -3,6 +3,17 @@
 All notable changes to this project will be documented in this file.
 Dates are in ISO 8601 (YYYY-MM-DD).
 
+## [1.4.1] - 2026-12-11
+
+### Changed
+- **KR legs: game-platform freebies filtered out** (operator rule,
+  2026-12-11): Epic/Steam/PSN/Nintendo/WearOS/Stove/asset-store tagged
+  titles no longer pass the Clien/Ruliweb keyword filter — they dominate
+  both boards by volume and are noise for this watch. Titles containing
+  성인 (adult) are exempt and 성인 joined the keyword set, so adult-game
+  freebies still surface. First live run after the change: Clien 14 → 3
+  passed, Ruliweb 4 → 1.
+
 ## [1.4.0] - 2026-12-11
 
 Korean dual-source release, from the 2026-12-11 hard-source research
