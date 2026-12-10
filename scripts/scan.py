@@ -7,6 +7,10 @@ Scans primary sources for fresh AI candidates:
   - OpenRouter newest models (public catalog API, keyword-scored)
   - linux.do welfare board RSS (Cloudflare-guarded; falls back to stealth route)
   - NodeLoc Discourse JSON (latest topic list)
+  - International legs (v1.3.0): LowEndBox feed, V2EX promotions node feed,
+    NodeSeek RSS mirror, ppomppu (KR) keyword-filtered boards, Telegram
+    public-channel previews (ID). LowEndTalk offers RSS is NOT included:
+    this egress gets an empty body / 403 from Cloudflare (verified 2026-12-10).
 
 Transport: prefers curl_cffi (Chrome impersonation); falls back to stdlib urllib.
 Candidates are leads, not hits — verify at primary source and apply triage.md.
@@ -373,6 +377,145 @@ def welfare_rss():
         print(f"- {date}  {title}  {link}")
 
 
+def _rss_items(url):
+    # Shared RSS 2.0 fetch+parse for the simple international legs.
+    # Returns [(title, link, pubDate)]; raises on fetch/parse failure.
+    raw = _get_retry(url)
+    root = ET.fromstring(raw)
+    return [(i.findtext("title", ""), i.findtext("link", ""), i.findtext("pubDate", ""))
+            for i in root.iter("item")]
+
+
+def lowendbox():
+    # v1.3.0 new leg: LowEndBox (LEB) editorial feed — VPS deal posts and
+    # provider news. /feed 301-redirects to /feed/; transport follows.
+    url = "https://lowendbox.com/feed"
+    print(f"\n== LowEndBox feed ({url}) ==")
+    try:
+        items = _rss_items(url)
+    except Exception as e:
+        print(f"LowEndBox FETCH/PARSE FAILED ({e})")
+        return
+    if not items:
+        print("No items returned — feed shape may have changed.")
+        return
+    for title, link, date in items:
+        print(f"- {date}  {title}  {link}")
+
+
+def nodeseek_rss():
+    # v1.3.0 new leg: NodeSeek via its RSS mirror (rss.nodeseek.com);
+    # the main site is Cloudflare-guarded from this egress, the mirror is not.
+    url = "https://rss.nodeseek.com/"
+    print(f"\n== NodeSeek RSS mirror ({url}) ==")
+    try:
+        items = _rss_items(url)
+    except Exception as e:
+        print(f"NodeSeek FETCH/PARSE FAILED ({e})")
+        return
+    if not items:
+        print("No items returned — feed shape may have changed.")
+        return
+    for title, link, date in items:
+        print(f"- {date}  {title}  {link}")
+
+
+def v2ex():
+    # v1.3.0 new leg: V2EX promotions node Atom feed (node feed preferred
+    # over the whole-site feed — highest promo density; verified 2026-12-10,
+    # 50 entries). Node label is printed on every line.
+    url = "https://www.v2ex.com/feed/promotions.xml"
+    print(f"\n== V2EX node feed [推广/promotions] ({url}) ==")
+    try:
+        raw = _get_retry(url)
+        root = ET.fromstring(raw)
+    except Exception as e:
+        print(f"V2EX FETCH/PARSE FAILED ({e})")
+        return
+    ns = {"a": "http://www.w3.org/2005/Atom"}
+    entries = root.findall("a:entry", ns)
+    if not entries:
+        print("No entries returned — feed shape may have changed.")
+        return
+    for e in entries:
+        title = e.findtext("a:title", "", ns)
+        date = e.findtext("a:published", "", ns) or e.findtext("a:updated", "", ns)
+        link = ""
+        for l in e.findall("a:link", ns):
+            if l.get("rel") in (None, "alternate"):
+                link = l.get("href", "")
+                break
+        print(f"- {date}  [推广] {title}  {link}")
+
+
+_PPOMPPU_BOARDS = [("ppomppu4", "해외뽐뿌/overseas")]
+_PPOMPPU_KEYWORDS = ["무료", "vps", "api", "서버", "호스팅", "도메인", "클라우드"]
+
+
+def ppomppu():
+    # v1.3.0 new leg: ppomppu (KR deals community). Only the overseas board
+    # is kept: the main board is grocery-dominated, phone/offline boards
+    # scored ~0 keyword hits in verification, and the events board's RSS is
+    # dead (newest item 2024-10, verified 2026-12-10). Korean titles are keyword-filtered; per-board totals are
+    # self-reported at the end of each board block. NOTE: 무료 also matches
+    # 무료배송 (free shipping), so some noise passes — triage handles it.
+    print(f"\n== ppomppu (KR, keyword-filtered) ==")
+    for board_id, label in _PPOMPPU_BOARDS:
+        url = f"https://www.ppomppu.co.kr/rss.php?id={board_id}"
+        try:
+            items = _rss_items(url)
+        except Exception as e:
+            print(f"- [{label}] FETCH/PARSE FAILED ({e})")
+            continue
+        matched = [(t, l, d) for (t, l, d) in items
+                   if any(k in t.lower() for k in _PPOMPPU_KEYWORDS)]
+        for title, link, date in matched:
+            print(f"- {date}  [{label}] {title}  {link}")
+        print(f"  [ppomppu-{board_id}] {len(items)} items in feed, "
+              f"{len(matched)} passed keyword filter")
+
+
+# Telegram public channels (Indonesian VPS / freebie-API scene), verified
+# 2026-12-10 via the t.me/s/<channel> web preview (no login). Edit this
+# list to add/remove channels; a dead channel prints FAILED for itself only.
+TELEGRAM_CHANNELS = ["aiclub_id", "semutssh"]
+
+
+def telegram():
+    # v1.3.0 new leg: Telegram public-channel previews. Chosen as a scan.py
+    # leg (not a manual sources.md leg) because t.me/s/ answered plain HTTP
+    # 200 with a stable widget structure in verification (2026-12-10).
+    # GoLXC itself has NO public channel — only a private invite group
+    # (t.me/+...) — so it cannot be pulled this way and is not listed.
+    print(f"\n== Telegram public channels (ID) ==")
+    import html as _html
+    for ch in TELEGRAM_CHANNELS:
+        url = f"https://t.me/s/{ch}"
+        try:
+            raw = _get_retry(url).decode("utf-8", errors="ignore")
+        except Exception as e:
+            print(f"- [@{ch}] FETCH FAILED ({e})")
+            continue
+        posts = []
+        for m in re.finditer(r'data-post="' + re.escape(ch) + r'/(\d+)"', raw):
+            seg = raw[m.start():m.start() + 6000]
+            tm = re.search(r'tgme_widget_message_text[^>]*>(.*?)</div>', seg, re.S)
+            dm = re.search(r'datetime="([^"]+)"', seg)
+            if not tm:
+                continue
+            text = _html.unescape(re.sub(r"<[^>]+>", " ", tm.group(1)))
+            text = re.sub(r"\s+", " ", text).strip()
+            title = text[:120]
+            date = dm.group(1) if dm else "?"
+            posts.append((date, title, f"https://t.me/{ch}/{m.group(1)}"))
+        if not posts:
+            print(f"- [@{ch}] no messages parsed — preview page shape may have changed")
+            continue
+        for date, title, link in posts:
+            print(f"- {date}  [@{ch}] {title}  {link}")
+        print(f"  [telegram-{ch}] {len(posts)} messages in preview page")
+
+
 class _ThreadStdout:
     """stdout proxy for parallel legs: writes from a worker thread go to that
     thread's buffer; writes from the main thread pass through. Legs keep
@@ -404,7 +547,7 @@ def main():
     ap.add_argument("--hours", type=int, default=2, help="Lookback window in hours (HF + GitHub)")
     ap.add_argument("--seen", default=None, help="Path to seen-file (event|link|time per line)")
     ap.add_argument("--no-score", action="store_true", help="Disable HF keyword scoring; restore time-order output")
-    ap.add_argument("--skip", default="", help="Comma-separated sources to skip: hf,github,orgs,openrouter,nodeloc,rss")
+    ap.add_argument("--skip", default="", help="Comma-separated sources to skip: hf,github,orgs,openrouter,nodeloc,rss,lowendbox,v2ex,nodeseek,ppomppu,telegram")
     ap.add_argument("--serial", action="store_true", help="Run legs sequentially (default: parallel, output order unchanged)")
     args = ap.parse_args()
 
@@ -470,7 +613,53 @@ def main():
         except Exception as e:
             print(f"\n== linux.do RSS FAILED ({e}) ==")
 
-    legs = [leg_hf, leg_github, leg_orgs, leg_openrouter, leg_nodeloc, leg_rss]
+    def leg_lowendbox():
+        if "lowendbox" in skip:
+            print("[skip] lowendbox")
+            return
+        try:
+            lowendbox()
+        except Exception as e:
+            print(f"\n== LowEndBox FAILED ({e}) ==")
+
+    def leg_v2ex():
+        if "v2ex" in skip:
+            print("[skip] v2ex")
+            return
+        try:
+            v2ex()
+        except Exception as e:
+            print(f"\n== V2EX FAILED ({e}) ==")
+
+    def leg_nodeseek():
+        if "nodeseek" in skip:
+            print("[skip] nodeseek")
+            return
+        try:
+            nodeseek_rss()
+        except Exception as e:
+            print(f"\n== NodeSeek FAILED ({e}) ==")
+
+    def leg_ppomppu():
+        if "ppomppu" in skip:
+            print("[skip] ppomppu")
+            return
+        try:
+            ppomppu()
+        except Exception as e:
+            print(f"\n== ppomppu FAILED ({e}) ==")
+
+    def leg_telegram():
+        if "telegram" in skip:
+            print("[skip] telegram")
+            return
+        try:
+            telegram()
+        except Exception as e:
+            print(f"\n== Telegram FAILED ({e}) ==")
+
+    legs = [leg_hf, leg_github, leg_orgs, leg_openrouter, leg_nodeloc, leg_rss,
+            leg_lowendbox, leg_v2ex, leg_nodeseek, leg_ppomppu, leg_telegram]
     if args.serial:
         for leg in legs:
             leg()

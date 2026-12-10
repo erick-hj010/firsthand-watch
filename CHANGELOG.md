@@ -3,6 +3,31 @@
 All notable changes to this project will be documented in this file.
 Dates are in ISO 8601 (YYYY-MM-DD).
 
+## [1.3.0] - 2026-12-10
+
+International-coverage release: five new legs, all verified end-to-end with real
+items on 2026-12-10 before shipping (full-run samples archived with the
+maintainers). Existing legs' behavior and output are unchanged — the new legs
+are purely additive, run in the same parallel/retry/buffered framework, and
+each fails alone with its own FAILED line.
+
+### Added
+- **LowEndBox leg** (`--skip lowendbox`): `https://lowendbox.com/feed` (301 → `/feed/`), 20 items verified — VPS deal posts and provider news.
+- **V2EX leg** (`--skip v2ex`): promotions-node Atom feed `https://www.v2ex.com/feed/promotions.xml` (50 entries verified; node feed preferred over the whole-site feed for promo density), every line labeled `[推广]`.
+- **NodeSeek leg** (`--skip nodeseek`): via the RSS mirror `https://rss.nodeseek.com/` (20 items verified); the main site is Cloudflare-guarded from the production egress, the mirror is not.
+- **ppomppu leg** (`--skip ppomppu`): Korean deals community, overseas board only (`rss.php?id=ppomppu4`, 15 items in feed). Titles are keyword-filtered (무료/VPS/API/서버/호스팅/도메인/클라우드) and each board block self-reports pre/post-filter counts (3/15 passed at verification). The events board was cut: its RSS is dead (newest item 2024-10).
+- **Telegram leg** (`--skip telegram`): Indonesian public channels via the login-free `t.me/s/<channel>` preview — shipped as a scan.py leg rather than a manual sources.md leg because both channels answered plain HTTP 200 with a stable widget structure (19 messages each at verification). Channels are configurable in `TELEGRAM_CHANNELS`; shipped with `aiclub_id` (ID AI freebies/API/VPS) and `semutssh` (ID AI-API vendor promos). GoLXC has no public channel (only a private invite group), so it is not included.
+
+### Rules (references/triage.md)
+- **Non-Chinese sources**: titles and quota numbers from international sources must be verified at the original source like any other; machine translation is for initial screening only, never the basis of a delivery.
+- **API relay stations never enter the TG push** (user rule, 2026-12-10): relay-station candidates (openings, rate promos, reply-for-credit offers) are still discovered, recorded and verified as usual, but are blocked at the push stage.
+
+### Not shipped
+- **LowEndTalk offers RSS — cut.** `lowendtalk.com/categories/offers/feed.rss` returns HTTP 200 with an empty body and the homepage returns 403 from the production egress (Cloudflare; curl/urllib/browser-UA all agree, 2026-12-10). Re-verify if the egress changes.
+- **clien — cut.** No official RSS exists: the site (incl. the /service/ landing page) exposes no RSS link and the feeds circulating online are third-party generators. Korean coverage rests on ppomppu.
+- **Kaskus hosting board — feasibility only, not a leg.** The board page is Next.js JS-rendered with captcha markers; a login-free static fetch returns no thread list (2026-12-10). Conclusion recorded in `references/sources.md`.
+- **Japanese X keyword watch （無料VPS／無料API／無料枠） — not a leg.** Documented in `references/sources.md` as a browser read-only observation route; density to be observed for two weeks from 2026-12-10 before any go/no-go.
+
 ## [1.2.0] - 2026-12-07
 
 Coverage + efficiency release. Every change was regression-tested against the
