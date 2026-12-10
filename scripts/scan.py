@@ -9,8 +9,10 @@ Scans primary sources for fresh AI candidates:
   - NodeLoc Discourse JSON (latest topic list)
   - International legs (v1.3.0): LowEndBox feed, V2EX promotions node feed,
     NodeSeek RSS mirror, ppomppu (KR) keyword-filtered boards, Telegram
-    public-channel previews (ID). LowEndTalk offers RSS is NOT included:
-    this egress gets an empty body / 403 from Cloudflare (verified 2026-12-10).
+    public-channel previews (ID).
+  - v1.3.1: Japanese clue-only legs (Hatena Bookmark IT hotentry, Qiita
+    popular items, Zenn feed) and LowEndTalk offers via a Singapore-egress
+    collector cache (local egress is Cloudflare-blocked; see lowendtalk()).
 
 Transport: prefers curl_cffi (Chrome impersonation); falls back to stdlib urllib.
 Candidates are leads, not hits — verify at primary source and apply triage.md.
@@ -516,6 +518,123 @@ def telegram():
         print(f"  [telegram-{ch}] {len(posts)} messages in preview page")
 
 
+def hatena():
+    # v1.3.1 new leg (JP, CLUE-ONLY): Hatena Bookmark IT hotentry — official
+    # RSS 1.0 (RDF) feed, verified 2026-12-10 (200, 30 items). Clue source
+    # only: bookmark heat is not a hit; anything interesting still goes
+    # through triage verification at the original source.
+    url = "https://b.hatena.ne.jp/hotentry/it.rss"
+    print(f"\n== Hatena Bookmark IT hotentry (JP, clue-only) ({url}) ==")
+    try:
+        raw = _get_retry(url)
+        root = ET.fromstring(raw)
+    except Exception as e:
+        print(f"Hatena FETCH/PARSE FAILED ({e})")
+        return
+    r1 = "{http://purl.org/rss/1.0/}"
+    dc = "{http://purl.org/dc/elements/1.1/}"
+    items = root.findall(r1 + "item")
+    if not items:
+        print("No items returned — feed shape may have changed.")
+        return
+    for it in items:
+        title = it.findtext(r1 + "title", "")
+        link = it.findtext(r1 + "link", "")
+        date = it.findtext(dc + "date", "")
+        print(f"- {date}  {title}  {link}")
+
+
+def qiita():
+    # v1.3.1 new leg (JP, CLUE-ONLY): Qiita popular-items Atom feed,
+    # verified 2026-12-10 (200, 30 entries). Clue source only (see hatena()).
+    url = "https://qiita.com/popular-items/feed.atom"
+    print(f"\n== Qiita popular items (JP, clue-only) ({url}) ==")
+    try:
+        raw = _get_retry(url)
+        root = ET.fromstring(raw)
+    except Exception as e:
+        print(f"Qiita FETCH/PARSE FAILED ({e})")
+        return
+    ns = {"a": "http://www.w3.org/2005/Atom"}
+    entries = root.findall("a:entry", ns)
+    if not entries:
+        print("No entries returned — feed shape may have changed.")
+        return
+    for e in entries:
+        title = e.findtext("a:title", "", ns)
+        date = e.findtext("a:published", "", ns) or e.findtext("a:updated", "", ns)
+        link = ""
+        for l in e.findall("a:link", ns):
+            if l.get("rel") in (None, "alternate"):
+                link = l.get("href", "")
+                break
+        print(f"- {date}  {title}  {link}")
+
+
+def zenn():
+    # v1.3.1 new leg (JP, CLUE-ONLY): Zenn whole-site RSS 2.0 feed,
+    # verified 2026-12-10 (200, 20 items). Clue source only (see hatena()).
+    url = "https://zenn.dev/feed"
+    print(f"\n== Zenn feed (JP, clue-only) ({url}) ==")
+    try:
+        items = _rss_items(url)
+    except Exception as e:
+        print(f"Zenn FETCH/PARSE FAILED ({e})")
+        return
+    if not items:
+        print("No items returned — feed shape may have changed.")
+        return
+    for title, link, date in items:
+        print(f"- {date}  {title}  {link}")
+
+
+def lowendtalk():
+    # v1.3.1 new leg: LowEndTalk offers RSS — the EU/US VPS-deals community's
+    # primary source, but Cloudflare blocks THIS egress (empty body / 403,
+    # verified 2026-12-10). Production route mirrors the linux.do cache
+    # pattern: an ops collector (~/workspace/firsthand-watch-upgrade/
+    # collect_let.py, cron `firsthand-let-collector` every 30 min) fetches
+    # the feed from the Singapore node (188.239.19.172, verified working
+    # 2026-12-10: 200, 100 items) into a local cache. This leg reads the
+    # cache first and prints its age; a missing/stale cache falls back to a
+    # direct fetch, and a failed direct fetch reports FAILED — never a
+    # silent empty section.
+    url = "https://lowendtalk.com/categories/offers/feed.rss"
+    print(f"\n== LowEndTalk offers (via SG-egress collector cache) ({url}) ==")
+    cache = os.path.expanduser("~/workspace/firsthand-watch-upgrade/lowendtalk-offers.rss")
+    fresh_max_min = 75  # collector runs every 30 min; allow 2 cycles + slack
+    raw = None
+    if os.path.exists(cache):
+        age_min = (time.time() - os.path.getmtime(cache)) / 60
+        if age_min <= fresh_max_min:
+            raw = open(cache, "rb").read()
+            print(f"[source] SG-egress collector cache, {age_min:.0f} min old")
+    if raw is None:
+        try:
+            raw = _get_retry(url)
+            print("[source] direct fetch (cache missing or stale)")
+        except Exception as e:
+            state = "no cache file"
+            if os.path.exists(cache):
+                state = f"cache is {(time.time() - os.path.getmtime(cache)) / 60:.0f} min old (stale)"
+            print(f"LowEndTalk FETCH FAILED ({e}); {state}. Check the "
+                  f"firsthand-let-collector cron / SG egress; do not treat "
+                  f"this as 'no new offers'.")
+            return
+    try:
+        root = ET.fromstring(raw)
+        items = [(i.findtext("title", ""), i.findtext("link", ""), i.findtext("pubDate", ""))
+                 for i in root.iter("item")]
+    except Exception as e:
+        print(f"LowEndTalk RSS PARSE FAILED ({e})")
+        return
+    if not items:
+        print("No items returned — feed shape may have changed.")
+        return
+    for title, link, date in items:
+        print(f"- {date}  {title}  {link}")
+
+
 class _ThreadStdout:
     """stdout proxy for parallel legs: writes from a worker thread go to that
     thread's buffer; writes from the main thread pass through. Legs keep
@@ -547,7 +666,7 @@ def main():
     ap.add_argument("--hours", type=int, default=2, help="Lookback window in hours (HF + GitHub)")
     ap.add_argument("--seen", default=None, help="Path to seen-file (event|link|time per line)")
     ap.add_argument("--no-score", action="store_true", help="Disable HF keyword scoring; restore time-order output")
-    ap.add_argument("--skip", default="", help="Comma-separated sources to skip: hf,github,orgs,openrouter,nodeloc,rss,lowendbox,v2ex,nodeseek,ppomppu,telegram")
+    ap.add_argument("--skip", default="", help="Comma-separated sources to skip: hf,github,orgs,openrouter,nodeloc,rss,lowendbox,v2ex,nodeseek,ppomppu,telegram,hatena,qiita,zenn,lowendtalk")
     ap.add_argument("--serial", action="store_true", help="Run legs sequentially (default: parallel, output order unchanged)")
     args = ap.parse_args()
 
@@ -658,8 +777,45 @@ def main():
         except Exception as e:
             print(f"\n== Telegram FAILED ({e}) ==")
 
+    def leg_hatena():
+        if "hatena" in skip:
+            print("[skip] hatena")
+            return
+        try:
+            hatena()
+        except Exception as e:
+            print(f"\n== Hatena FAILED ({e}) ==")
+
+    def leg_qiita():
+        if "qiita" in skip:
+            print("[skip] qiita")
+            return
+        try:
+            qiita()
+        except Exception as e:
+            print(f"\n== Qiita FAILED ({e}) ==")
+
+    def leg_zenn():
+        if "zenn" in skip:
+            print("[skip] zenn")
+            return
+        try:
+            zenn()
+        except Exception as e:
+            print(f"\n== Zenn FAILED ({e}) ==")
+
+    def leg_lowendtalk():
+        if "lowendtalk" in skip:
+            print("[skip] lowendtalk")
+            return
+        try:
+            lowendtalk()
+        except Exception as e:
+            print(f"\n== LowEndTalk FAILED ({e}) ==")
+
     legs = [leg_hf, leg_github, leg_orgs, leg_openrouter, leg_nodeloc, leg_rss,
-            leg_lowendbox, leg_v2ex, leg_nodeseek, leg_ppomppu, leg_telegram]
+            leg_lowendbox, leg_v2ex, leg_nodeseek, leg_ppomppu, leg_telegram,
+            leg_hatena, leg_qiita, leg_zenn, leg_lowendtalk]
     if args.serial:
         for leg in legs:
             leg()

@@ -3,6 +3,23 @@
 All notable changes to this project will be documented in this file.
 Dates are in ISO 8601 (YYYY-MM-DD).
 
+## [1.3.1] - 2026-12-10
+
+Coverage follow-up to v1.3.0: the two items that research (2026-12-10)
+left open — Japanese feeds and LowEndTalk — now ship. Existing legs are
+unchanged; the four new legs are purely additive, run in the same
+parallel/retry/buffered framework, and each is independently skippable.
+
+### Added
+- **LowEndTalk leg** (`--skip lowendtalk`): offers RSS (`lowendtalk.com/categories/offers/feed.rss`, 100 items verified). Cloudflare blocks the scanner's local egress (empty body / 403, verified in v1.3.0), so the leg follows the linux.do cache pattern: an ops collector outside the skill (`collect_let.py`, cron `firsthand-let-collector`, every 30 min) fetches the feed from a Singapore egress node (Huawei Cloud SG, verified 2026-12-10: HTTP 200, 100 items) into a local cache; the leg reads the cache first, prints its age (fresh ≤ 75 min), and only falls back to a direct fetch when the cache is missing/stale — a failed direct fetch reports FAILED with the cache state, never a silent empty section. This reverses v1.3.0's "LowEndTalk — cut" entry; the cut's root cause (egress, not the feed) is unchanged.
+- **Hatena Bookmark leg** (`--skip hatena`, JP, clue-only): IT hotentry official RSS 1.0 feed `https://b.hatena.ne.jp/hotentry/it.rss` (30 items verified). Clue source only — bookmark heat is not a hit.
+- **Qiita leg** (`--skip qiita`, JP, clue-only): popular-items Atom feed `https://qiita.com/popular-items/feed.atom` (30 entries verified).
+- **Zenn leg** (`--skip zenn`, JP, clue-only): whole-site RSS feed `https://zenn.dev/feed` (20 items verified).
+
+### Docs
+- `references/sources.md` §8: LowEndTalk entry rewritten as shipped (egress route, collector/cache paths, 30-min refresh cadence, Cloudflare notes); Japanese three feeds added as clue-only with the X keyword watch kept as a separate unshipped observation route.
+- README (EN/CN) and SKILL.md source lists synced; `--skip` enum extended with `hatena,qiita,zenn,lowendtalk`.
+
 ## [1.3.0] - 2026-12-10
 
 International-coverage release: five new legs, all verified end-to-end with real
