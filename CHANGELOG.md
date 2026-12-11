@@ -3,6 +3,60 @@
 All notable changes to this project will be documented in this file.
 Dates are in ISO 8601 (YYYY-MM-DD).
 
+## [1.6.0] - 2026-12-11
+
+Coverage-expansion release (user request via watch department,
+2026-12-11): four new legs, hit threshold unchanged. Full run verified:
+24 sections, exit 0, ~31s wall; one pre-existing leg (NodeSeek mirror)
+intermittently 403s from this egress (200/403 alternating on re-probe,
+not introduced by this release).
+
+### Added
+- **Vendor official feeds leg** (`--skip vendor`): first-hand
+  announcement RSS from OpenAI, DeepMind, Google AI, Mistral and Qwen
+  (each verified live 2026-12-11; 72h window, cap 5/vendor, per-vendor
+  failure isolation). Anthropic, xAI, Meta AI, DeepSeek and
+  Moonshot/Kimi publish no native feed (probed rss/feed/atom paths and
+  page link tags; x.ai news also 403s from this egress) — they stay
+  manual official-X/blog legs, documented in sources.md §3.
+- **Hacker News leg** (`--skip hackernews`, clue): Algolia
+  search_by_date API, six keyword queries merged/deduped, titles
+  phrase-filtered locally (Algolia matching is fuzzy — bare "free tier"
+  returns unrelated stories, verified). Minimum 24h window.
+- **Product Hunt leg** (`--skip producthunt`): official Atom feed
+  (50 entries), locally filtered to AI keywords + 48h (the AI topic
+  feed drops connections from this egress). Game tags negative-filtered
+  like the EN legs, adult exempt.
+- **HF Daily Papers leg** (`--skip hfpapers`, clue-only): daily_papers
+  API, top 10 by upvotes. Curated daily list with day-level lag —
+  launch clues only, never a hit by itself.
+- Reddit evaluated and **not** added: official RSS dead, API
+  applications closed, and no stock OAuth credentials exist locally
+  (checked 2026-12-11).
+
+### Fixed
+- **GitHub org leg 403s in production**: v1.1.3 token support never
+  took effect in the hourly cron because scan.py ran without env token.
+  `_gh_headers` now falls back to the local `gh auth token` login
+  (sent only to api.github.com; absent gh = unauthenticated as before).
+  Verified: all 9 orgs return, zero 403.
+- **gzip feeds on urllib transport**: DeepMind blog RSS serves gzip;
+  urllib did not decompress and the leg failed XML parse. Transport now
+  requests and decompresses gzip (magic-byte check included).
+- **linux.do cache freshness** (ops side, freebie-radar collect.py +
+  cron): collector ran every 2h against an hourly watch, so the cache
+  was structurally 1-2h old — collector cron tightened to 1h. Worse,
+  stealth fetch wrote straight onto the cache path, so a
+  failed/challenge fetch overwrote the last good cache with an error
+  page; fetch now goes to a temp file, is validated as a real feed
+  (>=5 items + linux.do links), and only then atomically replaces the
+  cache — failures serve the stale cache and log instead.
+
+### Docs
+- `references/sources.md` §3 rewritten with per-vendor feed verdicts,
+  new §9 for the four legs + Reddit verdict. SKILL.md/README synced;
+  `--skip` enum extended.
+
 ## [1.5.0] - 2026-12-11
 
 Free-subscription coverage release (user request, 2026-12-11): the two

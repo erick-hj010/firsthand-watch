@@ -30,9 +30,13 @@
 - 定位：补 API 首发面——API 独占/stealth 模型（如 stealth 系列）只有这里有；开放权重上架比 HF 慢约一天（Qwen4-35B-A3B：HF 12-03 02:45Z vs OpenRouter 12-04 02:21Z，实测），不替代 HF。
 - 坑：目录更新是批量的，2 小时窗口内为 0 条属正常（最近一批 2026-12-04），不要把 0 报成接口故障；先看目录最新 `created` 再下结论。
 
-## 3. 厂商一手公告
+## 3. 厂商一手公告（v1.6.0 起 scan.py vendor 腿）
 
 OpenAI、Anthropic、Google DeepMind、xAI、Meta、Mistral、DeepSeek、Qwen、Moonshot/Kimi 的官方 X 账号、官方博客、更新日志。只认官方渠道刚发布的新模型/新产品/新额度/价格与政策变动；媒体报道只作线索，回官方原文核实。
+
+- **有原生 RSS、已入 scan.py vendor 腿**（2026-12-11 逐个实测，72 小时窗、每家上限 5 条）：OpenAI `https://openai.com/news/rss.xml`（1457 条全量 feed）、DeepMind `https://deepmind.google/blog/rss.xml`（100 条，gzip 压缩传输）、Google AI `https://blog.google/technology/ai/rss/`（20 条）、Mistral `https://mistral.ai/rss.xml`（99 条）、Qwen `https://qwen.ai/research/rss?language=zh-CN`（30 条，中文版）。
+- **无原生 feed、不做抓取腿**（2026-12-11 实查 rss/feed/atom 路径与页面 link 标签）：Anthropic、Meta AI、DeepSeek、Moonshot/Kimi 均无 feed；xAI 无 feed 且新闻页本机出口 403。这五家维持官方 X/博客手动腿，不硬抓 HTML（结构易变、易撞墙）。
+- 坑：厂商 feed 是公告面不是突发面——发帖节奏以天计，72 小时窗内 0 条属正常；标题党与公关稿多，命中仍须回原文核实新模型/新额度实质。
 
 ## 4. linux.do 福利区（免费窗口主源）
 
@@ -83,6 +87,14 @@ scan.py 国际腿共十三条（lowendbox / lowendtalk / v2ex / nodeseek / ppomp
 - **日本 X 日区关键词（未入册，浏览器只读观察腿）**：关键词三个：無料VPS／無料API／無料枠。在 X 上以带登录态浏览器只读搜索观察，**不是 scan.py 腿、未经密度验证**；先观察两周密度再定去留（2026-12-10 起算），观察结论出来前不许当已接入源交付。日本本土未查到 LowEndTalk 型 VPS 优惠论坛源（2026-12-10 调研），無料类信息主要散在 X 与个人博客。
 
 ---
+
+## 9. v1.6.0 新增腿（厂商 feed / HN / Product Hunt / HF Papers）
+
+- **vendor 厂商官方 feed**（`--skip vendor`）：见第 3 节。五家一手公告 RSS，72 小时窗。
+- **hackernews**（`--skip hackernews`，线索腿）：Algolia HN API `https://hn.algolia.com/api/v1/search_by_date`（免登录，2026-12-11 实测）。六组查询词（free credits/free tier/free API/open weights/open-weight model/free trial AI）合并去重，标题本地短语级过滤（Algolia 匹配很松，裸查 free tier 会返回无关帖，实测）。窗口至少 24 小时。定位线索：Show HN/厂商首发帖是一手面，讨论帖是二手，命中回链接原站核实。
+- **producthunt**（`--skip producthunt`）：官方 Atom feed `https://www.producthunt.com/feed`（50 条、无序，2026-12-11 实测）。AI 主题 feed 本机出口断连，故主 feed 本地过滤：48 小时内＋AI 关键词（ai/llm/agent/model 等词界匹配），游戏标签负过滤同英文腿（成人除外）。
+- **hfpapers**（`--skip hfpapers`，线索腿）：HF Daily Papers API `https://huggingface.co/api/daily_papers?limit=30`（免登录，2026-12-11 实测），按社区 upvote 打印前 10。精选日榜、滞后以天计，只作模型/论文发布线索，不当突发源。
+- **Reddit（未入册）**：官方 RSS 已死、API 申请关闭（2026-12-11 调研结论），无存量 OAuth 凭据（2026-12-11 核查 ~/.secrets 无 Reddit OAuth 凭据）不打；有凭据再议。
 
 ### 外部依赖
 

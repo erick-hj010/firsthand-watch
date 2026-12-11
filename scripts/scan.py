@@ -18,6 +18,9 @@ Scans primary sources for fresh AI candidates:
     both keyword-filtered; with ppomppu they form the KR trio.
   - v1.5.0: Slickdeals search-RSS keyword feeds + HotUKDeals new-deals
     RSS, English keyword-filtered (free-subscription hunting).
+  - v1.6.0: vendor official feeds (OpenAI/DeepMind/Google AI/Mistral/
+    Qwen RSS), Hacker News (Algolia, phrase-filtered, clue), Product
+    Hunt Atom feed (AI + 48h filtered), HF Daily Papers (clue-only).
 
 Transport: prefers curl_cffi (Chrome impersonation); falls back to stdlib urllib.
 Candidates are leads, not hits — verify at primary source and apply triage.md.
@@ -47,6 +50,25 @@ def _gh_headers(url):
         return None
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     if not token:
+        # v1.6.0: production cron runs scan.py without env token, so the
+        # org leg kept eating shared-IP 403s despite v1.1.3. Fall back to
+        # the local gh CLI login (token only ever sent to api.github.com);
+        # no gh / not logged in -> unauthenticated as before.
+        global _GH_TOKEN_CACHE
+        try:
+            token = _GH_TOKEN_CACHE
+        except NameError:
+            token = None
+            try:
+                import subprocess
+                r = subprocess.run(["gh", "auth", "token"], capture_output=True,
+                                   text=True, timeout=10)
+                if r.returncode == 0 and r.stdout.strip():
+                    token = r.stdout.strip()
+            except Exception:
+                token = None
+            _GH_TOKEN_CACHE = token
+    if not token:
         return None
     return {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
 
@@ -67,10 +89,17 @@ except Exception:
 
     def _get(url, timeout=30):
         headers = dict(UA)
+        headers["Accept-Encoding"] = "gzip"
         headers.update(_gh_headers(url) or {})
         req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            return r.read()
+            body = r.read()
+            # v1.6.0: some feeds (DeepMind blog RSS) serve gzip even
+            # without negotiation; urllib does not decompress for us.
+            if r.headers.get("Content-Encoding") == "gzip" or body[:2] == b"\x1f\x8b":
+                import gzip as _gzip
+                body = _gzip.decompress(body)
+            return body
 
 print(f"[transport] {_TRANSPORT}")
 
@@ -806,6 +835,183 @@ def lowendtalk():
         print(f"- {date}  {title}  {link}")
 
 
+# --- v1.6.0 legs: vendor official feeds, Hacker News, Product Hunt,
+# --- HF Daily Papers. All verified live 2026-12-11, no login required.
+
+# Vendor official announcement feeds (first-hand). Verified 2026-12-11:
+# OpenAI / DeepMind / Google AI / Mistral / Qwen publish real RSS.
+# Anthropic, xAI, Meta AI, DeepSeek, Moonshot/Kimi have NO native feed
+# (probed rss/feed/atom paths + page link tags, all 404/absent; x.ai
+# news page itself 403s from this egress) — they stay manual/X legs,
+# documented in references/sources.md, not scraped here.
+_VENDOR_FEEDS = [
+    ("OpenAI", "https://openai.com/news/rss.xml"),
+    ("DeepMind", "https://deepmind.google/blog/rss.xml"),
+    ("Google AI", "https://blog.google/technology/ai/rss/"),
+    ("Mistral", "https://mistral.ai/rss.xml"),
+    ("Qwen", "https://qwen.ai/research/rss?language=zh-CN"),
+]
+
+
+def _parse_pubdate(s):
+    from email.utils import parsedate_to_datetime
+    try:
+        dt = parsedate_to_datetime(s)
+        if dt is not None and dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt
+    except Exception:
+        return None
+
+
+def vendor():
+    # Official vendor announcements, last 72h only (vendor cadence is
+    # daily-ish; wider window = stale noise every hourly round), cap 5
+    # per vendor. One vendor failing never blocks the rest.
+    print(f"\n== Vendor official feeds (72h) ==")
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=72)
+    for name, url in _VENDOR_FEEDS:
+        try:
+            items = _rss_items(url)
+        except Exception as e:
+            print(f"- [{name}] FETCH/PARSE FAILED ({e})")
+            continue
+        fresh = []
+        for t, l, d in items:
+            dt = _parse_pubdate(d)
+            if dt is not None and dt >= cutoff:
+                fresh.append((d, t, l))
+        for d, t, l in fresh[:5]:
+            print(f"- {d}  [{name}] {t}  {l}")
+        print(f"  [vendor-{name}] {len(items)} items in feed, "
+              f"{len(fresh)} in last 72h")
+
+
+_HN_QUERIES = ["free credits", "free tier", "free API", "open weights",
+               "open-weight model", "free trial AI"]
+# Algolia matching is fuzzy (query "free tier" returns unrelated stories,
+# verified 2026-12-11), so titles must contain a strict phrase locally.
+_HN_PHRASES = ["free credit", "free tier", "free api", "open weight",
+               "open-weight", "free trial", "free plan", "new model",
+               "open source model", "open-source model"]
+
+
+def hackernews(hours=2):
+    # v1.6.0: Hacker News via Algolia search_by_date (no auth). Clue leg:
+    # HN is a launch surface (Show HN / vendor posts) but also second-hand
+    # discussion — hits still verify at the linked primary source.
+    window_h = max(hours, 24)
+    since = int(time.time()) - window_h * 3600
+    print(f"\n== Hacker News (Algolia, last {window_h}h, clue) ==")
+    seen_ids, rows = set(), []
+    for q in _HN_QUERIES:
+        params = urllib.parse.urlencode(
+            {"tags": "story", "hitsPerPage": 20,
+             "numericFilters": f"created_at_i>{since}", "query": q})
+        url = "https://hn.algolia.com/api/v1/search_by_date?" + params
+        try:
+            data = json.loads(_get_retry(url))
+        except Exception as e:
+            print(f"- [q={q}] FETCH FAILED ({e})")
+            continue
+        for h in data.get("hits", []):
+            oid = h.get("objectID")
+            title = h.get("title") or ""
+            if oid in seen_ids:
+                continue
+            seen_ids.add(oid)
+            if any(p in title.lower() for p in _HN_PHRASES):
+                rows.append((h.get("created_at", "?"), title,
+                             h.get("url") or f"https://news.ycombinator.com/item?id={oid}",
+                             h.get("points", 0)))
+    rows.sort(reverse=True)
+    for d, t, l, pts in rows[:20]:
+        print(f"- {d}  [hn {pts}pts] {t}  {l}")
+    print(f"  [hackernews] {len(seen_ids)} stories across "
+          f"{len(_HN_QUERIES)} queries, {len(rows)} passed phrase filter")
+
+
+_PH_AI_WORDS = ["ai", "llm", "gpt", "claude", "agent", "model", "chatbot",
+                "image generation", "video generation", "voice ai",
+                "machine learning", "neural", "diffusion", "prompt"]
+
+
+def producthunt():
+    # v1.6.0: Product Hunt official Atom feed (50 entries, unsorted,
+    # verified 2026-12-11). Topic feed /topics/artificial-intelligence/feed
+    # drops the connection from this egress, so filter the main feed
+    # locally: published within 48h + AI keyword in title/content.
+    # Game titles negative-filtered like other legs (adult exempt).
+    url = "https://www.producthunt.com/feed"
+    print(f"\n== Product Hunt (AI-filtered, 48h) ({url}) ==")
+    try:
+        raw = _get_retry(url)
+        root = ET.fromstring(raw)
+    except Exception as e:
+        print(f"ProductHunt FETCH/PARSE FAILED ({e})")
+        return
+    ns = {"a": "http://www.w3.org/2005/Atom"}
+    entries = root.findall("a:entry", ns)
+    if not entries:
+        print("No entries returned — feed shape may have changed.")
+        return
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=48)
+    matched = []
+    for e in entries:
+        title = e.findtext("a:title", "", ns)
+        content = re.sub(r"<[^>]+>", " ", e.findtext("a:content", "", ns) or "")
+        date = e.findtext("a:published", "", ns)
+        link = ""
+        for l in e.findall("a:link", ns):
+            if l.get("rel") in (None, "alternate"):
+                link = l.get("href", "")
+                break
+        try:
+            dt = datetime.fromisoformat(date.replace("Z", "+00:00"))
+        except Exception:
+            dt = None
+        if dt is not None and dt < cutoff:
+            continue
+        text = (title + " " + content).lower()
+        if "adult" not in text and any(k in text for k in _EN_NEGATIVE):
+            continue
+        if any(re.search(r"\b" + re.escape(w) + r"\b", text)
+               for w in _PH_AI_WORDS):
+            matched.append((date, title, link))
+    matched.sort(reverse=True)
+    for d, t, l in matched[:20]:
+        print(f"- {d}  [producthunt] {t}  {l}")
+    print(f"  [producthunt] {len(entries)} entries in feed, "
+          f"{len(matched)} AI + 48h passed")
+
+
+def hfpapers():
+    # v1.6.0: HF Daily Papers API (no auth, verified 2026-12-11).
+    # CLUE-ONLY like the JP legs: curated daily list, publication lag is
+    # days — surfaces model/paper launches worth verifying, not breaking
+    # news by itself. Sorted by community upvotes, cap 10.
+    url = "https://huggingface.co/api/daily_papers?limit=30"
+    print(f"\n== HF Daily Papers (clue-only) ({url}) ==")
+    try:
+        items = json.loads(_get_retry(url))
+    except Exception as e:
+        print(f"HFPapers FETCH FAILED ({e})")
+        return
+    if not items:
+        print("No items returned — API shape may have changed.")
+        return
+    rows = []
+    for it in items:
+        paper = it.get("paper", {}) or {}
+        rows.append((paper.get("upvotes", 0), it.get("publishedAt", "?"),
+                     paper.get("title", "?"),
+                     f"https://huggingface.co/papers/{paper.get('id', '')}"))
+    rows.sort(reverse=True)
+    for up, d, t, l in rows[:10]:
+        print(f"- {d}  [hf-papers {up}up] {t}  {l}")
+    print(f"  [hfpapers] {len(items)} papers in daily list, showing top 10 by upvotes")
+
+
 class _ThreadStdout:
     """stdout proxy for parallel legs: writes from a worker thread go to that
     thread's buffer; writes from the main thread pass through. Legs keep
@@ -837,7 +1043,7 @@ def main():
     ap.add_argument("--hours", type=int, default=2, help="Lookback window in hours (HF + GitHub)")
     ap.add_argument("--seen", default=None, help="Path to seen-file (event|link|time per line)")
     ap.add_argument("--no-score", action="store_true", help="Disable HF keyword scoring; restore time-order output")
-    ap.add_argument("--skip", default="", help="Comma-separated sources to skip: hf,github,orgs,openrouter,nodeloc,rss,lowendbox,v2ex,nodeseek,ppomppu,clien,ruliweb,slickdeals,hotukdeals,telegram,hatena,qiita,zenn,lowendtalk")
+    ap.add_argument("--skip", default="", help="Comma-separated sources to skip: hf,github,orgs,openrouter,nodeloc,rss,lowendbox,v2ex,nodeseek,ppomppu,clien,ruliweb,slickdeals,hotukdeals,telegram,hatena,qiita,zenn,lowendtalk,vendor,hackernews,producthunt,hfpapers")
     ap.add_argument("--serial", action="store_true", help="Run legs sequentially (default: parallel, output order unchanged)")
     args = ap.parse_args()
 
@@ -1020,10 +1226,47 @@ def main():
         except Exception as e:
             print(f"\n== LowEndTalk FAILED ({e}) ==")
 
+    def leg_vendor():
+        if "vendor" in skip:
+            print("[skip] vendor")
+            return
+        try:
+            vendor()
+        except Exception as e:
+            print(f"\n== Vendor feeds FAILED ({e}) ==")
+
+    def leg_hackernews():
+        if "hackernews" in skip:
+            print("[skip] hackernews")
+            return
+        try:
+            hackernews(args.hours)
+        except Exception as e:
+            print(f"\n== Hacker News FAILED ({e}) ==")
+
+    def leg_producthunt():
+        if "producthunt" in skip:
+            print("[skip] producthunt")
+            return
+        try:
+            producthunt()
+        except Exception as e:
+            print(f"\n== Product Hunt FAILED ({e}) ==")
+
+    def leg_hfpapers():
+        if "hfpapers" in skip:
+            print("[skip] hfpapers")
+            return
+        try:
+            hfpapers()
+        except Exception as e:
+            print(f"\n== HF Daily Papers FAILED ({e}) ==")
+
     legs = [leg_hf, leg_github, leg_orgs, leg_openrouter, leg_nodeloc, leg_rss,
             leg_lowendbox, leg_v2ex, leg_nodeseek, leg_ppomppu, leg_clien,
             leg_ruliweb, leg_slickdeals, leg_hotukdeals, leg_telegram,
-            leg_hatena, leg_qiita, leg_zenn, leg_lowendtalk]
+            leg_hatena, leg_qiita, leg_zenn, leg_lowendtalk,
+            leg_vendor, leg_hackernews, leg_producthunt, leg_hfpapers]
     if args.serial:
         for leg in legs:
             leg()
