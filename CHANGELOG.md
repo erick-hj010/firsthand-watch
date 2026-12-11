@@ -3,6 +3,47 @@
 All notable changes to this project will be documented in this file.
 Dates are in ISO 8601 (YYYY-MM-DD).
 
+## [1.8.0] - 2026-12-11
+
+Breakthrough release (operator order 2026-12-11): three sources that
+looked unreachable, landed per breakthrough-research-20261211. All
+three are clue/sentinel legs — hits verify at source, bar unchanged.
+Each leg `--skip`-able, failure-isolated, strict keywords first.
+
+### Added
+- **Lowyat leg** (`--skip lowyat`, MY): forum.lowyat.net is
+  Cloudflare managed-challenge for datacenter egress (all paths/UAs
+  403, verified live), but the official RSS subdomain
+  `rss.lowyat.net/forum/<id>` sits outside the wall (200, real time,
+  20 items/board). Boards: Garage Sales (11, AI-subscription
+  grey-market sentinel) + Kopitiam (23). Malay/English keyword
+  filter, game tags negative-filtered (adult exempt). Pitfall:
+  Python-urllib UA trips CF error 1010 — leg always sends a browser
+  UA (transport gained a per-request headers parameter). First run:
+  Garage Sales 20→1 (Google AI Pro family-sharing post), Kopitiam
+  20→1.
+- **Pantip leg** (`--skip pantip`, TH, cheap supplement): room-level
+  RSS `pantip.com/forum/<room>/feed` (200, 50 posts/room, verified
+  live); rooms siliconvalley + wahkor, Thai + English product-name
+  filter. Density is low by design expectation (<1 hit/week);
+  0 passed is normal, not a broken leg. First run: 50+50→0.
+- **Reddit leg** (`--skip reddit`, clue): official RSS died
+  2026-11-13, API applications closed 2026-10-31, public API fully
+  closes 2027-03 (Reddit announcement schedule); no stock OAuth
+  credentials. Route: Arctic Shift third-party archive public API
+  (no key, posts near-real-time, score/comments ~36h stale — do not
+  rank by score). Subreddit r/developersIndia, phrase-filtered.
+  Data layer abstracted as `_reddit_fetch()` (replaceable when a
+  successor appears); narrow-window queries intermittently 422, so
+  the leg fetches a 3-day window (limit 25), filters locally, and
+  retries 3x. **Shelf life 2027-03**: the archive feeds off the
+  official API, survival past the shutdown is unknown — recheck
+  around 2027-01. First run: 25 fetched, 25 in 24h, 0 passed.
+
+### Removed
+- **semutssh Telegram channel**: dead — no update in a month
+  (source audit 2026-12-11). aiclub_id stays.
+
 ## [1.7.0] - 2026-12-11
 
 Korean-source correction (operator order 2026-12-11): the KR legs were

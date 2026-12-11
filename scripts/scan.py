@@ -22,6 +22,12 @@ Scans primary sources for fresh AI candidates:
     are misaligned with the AI free-quota flow); GeekNews official
     Atom feed (clue) + OKKY home-page latest list added; KR keyword
     set gained AI product names in Korean spelling.
+  - v1.8.0: breakthrough legs — Lowyat (MY) official RSS subdomain
+    (forum itself is Cloudflare-challenged), Pantip (TH) room RSS
+    (cheap supplement), Reddit r/developersIndia via the Arctic
+    Shift third-party archive API (official RSS/API closed; data
+    layer is replaceable, shelf life to 2027-03). Dead Telegram
+    channel semutssh removed.
 
 Transport: prefers curl_cffi (Chrome impersonation); falls back to stdlib urllib.
 Candidates are leads, not hits — verify at primary source and apply triage.md.
@@ -79,19 +85,23 @@ try:
     from curl_cffi import requests as cffi_requests
     _TRANSPORT = "curl_cffi (chrome impersonation)"
 
-    def _get(url, timeout=30):
+    def _get(url, timeout=30, headers=None):
+        merged = dict(_gh_headers(url) or {})
+        merged.update(headers or {})
         r = cffi_requests.get(url, impersonate="chrome", timeout=timeout,
-                              headers=_gh_headers(url))
+                              headers=merged or None)
         r.raise_for_status()
         return r.content
 except Exception:
     _TRANSPORT = "urllib (stdlib)"
     UA = {"User-Agent": "firsthand-watch-scan/2.0"}
 
-    def _get(url, timeout=30):
-        headers = dict(UA)
-        headers["Accept-Encoding"] = "gzip"
-        headers.update(_gh_headers(url) or {})
+    def _get(url, timeout=30, headers=None):
+        hdrs = dict(UA)
+        hdrs["Accept-Encoding"] = "gzip"
+        hdrs.update(_gh_headers(url) or {})
+        hdrs.update(headers or {})
+        headers = hdrs
         req = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(req, timeout=timeout) as r:
             body = r.read()
@@ -105,14 +115,14 @@ except Exception:
 print(f"[transport] {_TRANSPORT}")
 
 
-def _get_retry(url, timeout=30):
+def _get_retry(url, timeout=30, headers=None):
     # One retry on transient failure (same policy github_search already had);
     # failure semantics unchanged — callers still see the exception after the
     # second attempt and print their FAILED line.
     last = None
     for _attempt in range(2):
         try:
-            return _get(url, timeout=timeout)
+            return _get(url, timeout=timeout, headers=headers)
         except Exception as e:
             last = e
     raise last
@@ -646,7 +656,7 @@ _EN_NEGATIVE = ["steam", "epic games", "xbox", "playstation", "nintendo",
 # Telegram public channels (Indonesian VPS / freebie-API scene), verified
 # 2026-12-10 via the t.me/s/<channel> web preview (no login). Edit this
 # list to add/remove channels; a dead channel prints FAILED for itself only.
-TELEGRAM_CHANNELS = ["aiclub_id", "semutssh"]
+TELEGRAM_CHANNELS = ["aiclub_id"]  # semutssh removed v1.8.0: dead channel, no update in a month (audit 2026-12-11)
 
 
 def telegram():
@@ -978,6 +988,178 @@ def hfpapers():
     print(f"  [hfpapers] {len(items)} papers in daily list, showing top 10 by upvotes")
 
 
+# --- v1.8.0 breakthrough legs: Lowyat (MY), Pantip (TH), Reddit (IN).
+# Research: breakthrough-research-20261211 (live-verified 2026-12-11).
+# All three are clue/sentinel legs — hits verify at source, bar unchanged.
+_BROWSER_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+               "AppleWebKit/537.36 (KHTML, like Gecko) "
+               "Chrome/131.0.0.0 Safari/537.36"}
+_AI_PRODUCTS = ["chatgpt", "gemini", "claude", "perplexity", "copilot",
+                "grok", "deepseek", "midjourney", "google ai", "ai pro",
+                "openai", "anthropic", "cursor ai"]
+
+
+def _game_noise(text):
+    return "adult" not in text and any(k in text for k in _EN_NEGATIVE)
+
+
+# Lowyat boards: Garage Sales (11) = MY AI-subscription grey-market
+# sentinel (Google AI Pro family-slot posts live there); Kopitiam (23)
+# = general board, keyword filter does the work. Forum IDs verified
+# live 2026-12-11 by probing rss.lowyat.net/forum/<id> titles.
+_LOWYAT_BOARDS = [(11, "Garage Sales"), (23, "Kopitiam")]
+_MY_OFFER = ["percuma", "kredit", "langganan", "free", "promo",
+             "subscription", "premium", "vpn", "vps"]
+
+
+def lowyat():
+    # v1.8.0: Lowyat.NET (MY). forum.lowyat.net is Cloudflare managed-
+    # challenge for datacenter egress (all paths/UAs 403, verified
+    # 2026-12-11) but the official RSS subdomain rss.lowyat.net sits
+    # outside the wall and answers 200 in real time. Pitfall: a
+    # Python-urllib UA trips CF error 1010 signature blocking, so this
+    # leg always sends a browser UA. No home-broadband exit needed.
+    print(f"\n== Lowyat (MY, official RSS, keyword-filtered) ==")
+    for fid, name in _LOWYAT_BOARDS:
+        url = f"https://rss.lowyat.net/forum/{fid}"
+        try:
+            root = ET.fromstring(_get_retry(url, headers=_BROWSER_UA))
+            items = [(i.findtext("title", ""), i.findtext("link", ""),
+                      i.findtext("pubDate", "")) for i in root.iter("item")]
+        except Exception as e:
+            print(f"- [{name}] FETCH/PARSE FAILED ({e})")
+            continue
+        matched = []
+        for t, l, d in items:
+            text = t.lower()
+            if _game_noise(text):
+                continue
+            if (any(k in text for k in _AI_PRODUCTS)
+                    or ("ai" in text.split()
+                        and any(k in text for k in _MY_OFFER))):
+                matched.append((d, t, l))
+        for d, t, l in matched:
+            print(f"- {d}  [lowyat-{name}] {t}  {l}")
+        print(f"  [lowyat-{name}] {len(items)} items in feed, "
+              f"{len(matched)} passed keyword filter")
+
+
+# Pantip rooms: siliconvalley (IT/software) + wahkor (science/tech).
+# Density is low (150-post sample: zero AI titles, 2026-12-11) — cheap
+# supplement radar only, do not expect weekly hits.
+_PANTIP_ROOMS = ["siliconvalley", "wahkor"]
+_TH_OFFER = ["ฟรี", "แจก", "โปรโมชั่น", "สมัครสมาชิก", "เครดิต"]
+_TH_PRODUCTS = ["แชทจีพีที", "เจมิไน", "คล็อด", "เพอร์เพล็กซิตี"]
+
+
+def pantip():
+    # v1.8.0: Pantip (TH) room-level RSS — pantip.com/forum/<room>/feed
+    # answers 200 with 50 posts (verified 2026-12-11); there is no
+    # site-level feed. Thai + English product-name filter, strict.
+    print(f"\n== Pantip (TH, room RSS, cheap supplement) ==")
+    for room in _PANTIP_ROOMS:
+        url = f"https://pantip.com/forum/{room}/feed"
+        try:
+            root = ET.fromstring(_get_retry(url, headers=_BROWSER_UA))
+            items = [(i.findtext("title", ""), i.findtext("link", ""),
+                      i.findtext("pubDate", "")) for i in root.iter("item")]
+        except Exception as e:
+            print(f"- [{room}] FETCH/PARSE FAILED ({e})")
+            continue
+        matched = []
+        for t, l, d in items:
+            text = t.lower()
+            if _game_noise(text):
+                continue
+            if (any(k in text for k in _AI_PRODUCTS + _TH_PRODUCTS)
+                    or (any(k in text for k in _TH_OFFER)
+                        and ("ai" in text.split() or "เอไอ" in text))):
+                matched.append((d, t, l))
+        for d, t, l in matched:
+            print(f"- {d}  [pantip-{room}] {t}  {l}")
+        print(f"  [pantip-{room}] {len(items)} items in feed, "
+              f"{len(matched)} passed keyword filter")
+
+
+# Reddit data layer (replaceable): official RSS died 2026-11-13 and
+# API applications closed 2026-10-31 (Reddit announcement schedule);
+# public API fully closes 2027-03. Arctic Shift is a third-party
+# archive fed by that API — near-real-time posts (verified <1 min lag
+# 2026-12-11) but score/comment counts lag ~36h and survival past
+# 2027-03 is unknown. Swap _reddit_fetch() if/when a successor appears;
+# the leg above it does not care where rows come from.
+_REDDIT_SUBS = ["developersIndia"]
+_REDDIT_PHRASES = ["free credit", "free tier", "free api", "free plan",
+                   "free trial", "open weight", "open-weight",
+                   "new model", "free subscription", "free access"]
+
+
+def _reddit_fetch(sub, hours):
+    # Returns [(created_utc, title, link, score)]. Raises on failure —
+    # caller isolates per sub. Arctic Shift search times out (HTTP 422
+    # "Timeout") intermittently on narrow windows; a 3-day after-window
+    # with limit=25 answered reliably in probing (2026-12-11), so fetch
+    # wide and filter to the window locally. Up to 3 attempts.
+    after = int(time.time()) - 3 * 86400
+    params = urllib.parse.urlencode(
+        {"subreddit": sub, "sort": "desc", "limit": 25, "after": after})
+    url = "https://arctic-shift.photon-reddit.com/api/posts/search?" + params
+    last = None
+    for attempt in range(3):
+        try:
+            data = json.loads(_get(url, timeout=45, headers=_BROWSER_UA))
+            if data.get("data") is None:
+                raise RuntimeError(data.get("error") or "empty data")
+            cutoff = time.time() - max(hours, 24) * 3600
+            rows = []
+            for post in data["data"]:
+                ts = post.get("created_utc") or 0
+                if ts < cutoff:
+                    continue
+                link = post.get("permalink") or ""
+                if link.startswith("/"):
+                    link = "https://www.reddit.com" + link
+                rows.append((ts, post.get("title", ""), link,
+                             post.get("score", 0)))
+            return rows, len(data["data"])
+        except Exception as e:
+            last = e
+            if attempt < 2:
+                time.sleep(3)
+    raise last
+
+
+def reddit(hours=2):
+    # v1.8.0: Reddit via Arctic Shift archive (see _reddit_fetch note
+    # for shelf life). Clue leg: archive rows are leads; verify at the
+    # linked post. Score shown is ~36h stale — do not rank by it.
+    print(f"\n== Reddit via Arctic Shift archive (clue, shelf-life 2027-03) ==")
+    for sub in _REDDIT_SUBS:
+        try:
+            rows, fetched = _reddit_fetch(sub, hours)
+        except Exception as e:
+            print(f"- [r/{sub}] FETCH FAILED ({e}) — archive layer down, "
+                  f"not 'no posts'")
+            continue
+        matched = []
+        for ts, t, l, score in rows:
+            text = t.lower()
+            if _game_noise(text):
+                continue
+            if (any(p in text for p in _REDDIT_PHRASES)
+                    or (any(k in text for k in _AI_PRODUCTS)
+                        and any(k in text for k in
+                                ["free", "launch", "release", "offer",
+                                 "credits", "tier"]))):
+                matched.append((ts, t, l, score))
+        for ts, t, l, score in matched:
+            d = datetime.fromtimestamp(ts, timezone.utc).isoformat()
+            print(f"- {d}  [r/{sub} {score}pts~36h-stale] {t}  {l}")
+        print(f"  [reddit-{sub}] {fetched} posts fetched (3d window), "
+              f"{len(rows)} in last {max(hours, 24)}h, "
+              f"{len(matched)} passed keyword filter")
+
+
 class _ThreadStdout:
     """stdout proxy for parallel legs: writes from a worker thread go to that
     thread's buffer; writes from the main thread pass through. Legs keep
@@ -1009,7 +1191,7 @@ def main():
     ap.add_argument("--hours", type=int, default=2, help="Lookback window in hours (HF + GitHub)")
     ap.add_argument("--seen", default=None, help="Path to seen-file (event|link|time per line)")
     ap.add_argument("--no-score", action="store_true", help="Disable HF keyword scoring; restore time-order output")
-    ap.add_argument("--skip", default="", help="Comma-separated sources to skip: hf,github,orgs,openrouter,nodeloc,rss,lowendbox,v2ex,nodeseek,clien,geeknews,okky,telegram,hatena,qiita,zenn,lowendtalk,vendor,hackernews,producthunt,hfpapers")
+    ap.add_argument("--skip", default="", help="Comma-separated sources to skip: hf,github,orgs,openrouter,nodeloc,rss,lowendbox,v2ex,nodeseek,clien,geeknews,okky,telegram,hatena,qiita,zenn,lowendtalk,vendor,hackernews,producthunt,hfpapers,lowyat,pantip,reddit")
     ap.add_argument("--serial", action="store_true", help="Run legs sequentially (default: parallel, output order unchanged)")
     args = ap.parse_args()
 
@@ -1210,11 +1392,40 @@ def main():
         except Exception as e:
             print(f"\n== HF Daily Papers FAILED ({e}) ==")
 
+
+    def leg_lowyat():
+        if "lowyat" in skip:
+            print("[skip] lowyat")
+            return
+        try:
+            lowyat()
+        except Exception as e:
+            print(f"\n== Lowyat FAILED ({e}) ==")
+
+    def leg_pantip():
+        if "pantip" in skip:
+            print("[skip] pantip")
+            return
+        try:
+            pantip()
+        except Exception as e:
+            print(f"\n== Pantip FAILED ({e}) ==")
+
+    def leg_reddit():
+        if "reddit" in skip:
+            print("[skip] reddit")
+            return
+        try:
+            reddit(args.hours)
+        except Exception as e:
+            print(f"\n== Reddit FAILED ({e}) ==")
+
     legs = [leg_hf, leg_github, leg_orgs, leg_openrouter, leg_nodeloc, leg_rss,
             leg_lowendbox, leg_v2ex, leg_nodeseek, leg_clien,
             leg_geeknews, leg_okky, leg_telegram,
             leg_hatena, leg_qiita, leg_zenn, leg_lowendtalk,
-            leg_vendor, leg_hackernews, leg_producthunt, leg_hfpapers]
+            leg_vendor, leg_hackernews, leg_producthunt, leg_hfpapers,
+            leg_lowyat, leg_pantip, leg_reddit]
     if args.serial:
         for leg in legs:
             leg()
