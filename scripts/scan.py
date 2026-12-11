@@ -8,19 +8,20 @@ Scans primary sources for fresh AI candidates:
   - linux.do welfare board RSS (Cloudflare-guarded; falls back to stealth route)
   - NodeLoc Discourse JSON (latest topic list)
   - International legs (v1.3.0): LowEndBox feed, V2EX promotions node feed,
-    NodeSeek RSS mirror, ppomppu (KR) keyword-filtered boards, Telegram
-    public-channel previews (ID).
+    NodeSeek RSS mirror, Telegram public-channel previews (ID).
   - v1.3.1: Japanese clue-only legs (Hatena Bookmark IT hotentry, Qiita
     popular items, Zenn feed) and LowEndTalk offers via a Singapore-egress
     collector cache (local egress is Cloudflare-blocked; see lowendtalk()).
-  - v1.4.0: Korean dual source — Clien 알뜰구매 board (HTML parse, no
-    official RSS exists) and Ruliweb 핫딜 board 1020 (official RSS),
-    both keyword-filtered; with ppomppu they form the KR trio.
-  - v1.5.0: Slickdeals search-RSS keyword feeds + HotUKDeals new-deals
-    RSS, English keyword-filtered (free-subscription hunting).
+  - v1.4.0: Korean source — Clien 알뜰구매 board (HTML parse, no
+    official RSS exists), keyword-filtered.
   - v1.6.0: vendor official feeds (OpenAI/DeepMind/Google AI/Mistral/
     Qwen RSS), Hacker News (Algolia, phrase-filtered, clue), Product
     Hunt Atom feed (AI + 48h filtered), HF Daily Papers (clue-only).
+  - v1.7.0: KR correction — shopping-deal legs removed by operator
+    order (ppomppu, Ruliweb, Slickdeals, HotUKDeals: shopping boards
+    are misaligned with the AI free-quota flow); GeekNews official
+    Atom feed (clue) + OKKY home-page latest list added; KR keyword
+    set gained AI product names in Korean spelling.
 
 Transport: prefers curl_cffi (Chrome impersonation); falls back to stdlib urllib.
 Candidates are leads, not hits — verify at primary source and apply triage.md.
@@ -484,35 +485,19 @@ def v2ex():
         print(f"- {date}  [推广] {title}  {link}")
 
 
-_PPOMPPU_BOARDS = [("ppomppu4", "해외뽐뿌/overseas")]
-_PPOMPPU_KEYWORDS = ["무료", "vps", "api", "서버", "호스팅", "도메인", "클라우드"]
-
-
-def ppomppu():
-    # v1.3.0 new leg: ppomppu (KR deals community). Only the overseas board
-    # is kept: the main board is grocery-dominated, phone/offline boards
-    # scored ~0 keyword hits in verification, and the events board's RSS is
-    # dead (newest item 2024-10, verified 2026-12-10). Korean titles are keyword-filtered; per-board totals are
-    # self-reported at the end of each board block. NOTE: 무료 also matches
-    # 무료배송 (free shipping), so some noise passes — triage handles it.
-    print(f"\n== ppomppu (KR, keyword-filtered) ==")
-    for board_id, label in _PPOMPPU_BOARDS:
-        url = f"https://www.ppomppu.co.kr/rss.php?id={board_id}"
-        try:
-            items = _rss_items(url)
-        except Exception as e:
-            print(f"- [{label}] FETCH/PARSE FAILED ({e})")
-            continue
-        matched = [(t, l, d) for (t, l, d) in items
-                   if any(k in t.lower() for k in _PPOMPPU_KEYWORDS)]
-        for title, link, date in matched:
-            print(f"- {date}  [{label}] {title}  {link}")
-        print(f"  [ppomppu-{board_id}] {len(items)} items in feed, "
-              f"{len(matched)} passed keyword filter")
-
-
 _KR_KEYWORDS = ["무료", "구독", "프리미엄", "크레딧", "vpn", "vps", "api",
-                "서버", "호스팅", "도메인", "클라우드", "성인"]
+                "서버", "호스팅", "도메인", "클라우드", "성인",
+                # v1.7.0: AI product names in Korean spelling — free-quota
+                # news in KR spreads through dev communities (GeekNews/
+                # OKKY/Clien), titled by product name, not by 무료.
+                "챗gpt", "챗지피티", "지피티", "제미나이", "클로드",
+                "퍼플렉시티", "코파일럿", "그록", "딥시크", "미드저니",
+                "chatgpt", "gemini", "claude", "perplexity", "copilot",
+                "grok", "deepseek", "midjourney", "cursor ai"]
+# Weak product names: 노션 (Notion, but also a common noun) and 커서
+# (Cursor, but also plain "cursor") pass only with a free/offer word.
+_KR_WEAK = ["노션", "커서"]
+_KR_OFFER = ["무료", "구독", "크레딧", "할인", "프로모션", "이벤트", "쿠폰"]
 # Game-platform freebies (Epic/Steam/PSN/watch faces) dominate the KR
 # boards by volume and are noise for this watch (operator rule
 # 2026-12-11: games not wanted, adult games excepted). A title hitting a
@@ -532,6 +517,9 @@ def _kr_filter(items):
             continue
         if any(k in cleaned for k in _KR_KEYWORDS):
             out.append((t, l, d))
+        elif (any(k in cleaned for k in _KR_WEAK)
+              and any(k in cleaned for k in _KR_OFFER)):
+            out.append((t, l, d))
     return out
 
 
@@ -541,7 +529,7 @@ def clien():
     # the KR sources (research 2026-12-11). No official RSS exists and
     # neither RSSHub nor RSS-Bridge has a route; the board page itself
     # answers plain 200, so parse the list HTML directly (31 rows/page,
-    # verified 2026-12-11). Keyword-filtered like ppomppu, with free-
+    # verified 2026-12-11). Keyword-filtered, with free-
     # shipping forms of 무료 stripped before matching (see _kr_filter).
     url = "https://www.clien.net/service/board/jirum"
     print(f"\n== Clien 알뜰구매 (KR, keyword-filtered) ({url}) ==")
@@ -572,109 +560,87 @@ def clien():
           f"{len(matched)} passed keyword filter")
 
 
-def ruliweb():
-    # v1.4.0 new leg: Ruliweb (루리웹) 핫딜 board 1020 — official RSS 2.0
-    # at board URL + /rss (28 items, verified 2026-12-11), no RSSHub/
-    # RSS-Bridge route. Game/e-commerce heavy, so keyword-filtered with
-    # the same KR set as Clien; totals self-reported per run.
-    url = "https://bbs.ruliweb.com/market/board/1020/rss"
-    print(f"\n== Ruliweb 핫딜 (KR, keyword-filtered) ({url}) ==")
+def geeknews():
+    # v1.7.0 new leg: GeekNews (긱뉴스, news.hada.io) — Korea's HN-style
+    # dev/tech news board; AI free-quota/product news in KR surfaces here
+    # and on OKKY, not on shopping boards (operator correction
+    # 2026-12-11). Official Atom feed, 20 entries spanning ~10h
+    # (verified 2026-12-11). Clue/observation leg: titles keyword-
+    # filtered with the KR set, hits verified at source as usual.
+    url = "https://news.hada.io/rss/news"
+    print(f"\n== GeekNews 긱뉴스 (KR, keyword-filtered, clue) ({url}) ==")
     try:
-        items = _rss_items(url)
+        root = ET.fromstring(_get_retry(url))
     except Exception as e:
-        print(f"Ruliweb FETCH/PARSE FAILED ({e})")
+        print(f"GeekNews FETCH/PARSE FAILED ({e})")
         return
+    ns = {"a": "http://www.w3.org/2005/Atom"}
+    items = []
+    for e in root.findall("a:entry", ns):
+        title = e.findtext("a:title", "", ns)
+        date = e.findtext("a:published", "", ns) or e.findtext("a:updated", "", ns)
+        link = ""
+        for l in e.findall("a:link", ns):
+            if l.get("rel") in (None, "alternate"):
+                link = l.get("href", "")
+                break
+        items.append((title, link, date))
     if not items:
-        print("No items returned — feed shape may have changed.")
+        print("No entries returned — feed shape may have changed.")
         return
     matched = _kr_filter(items)
     for title, link, date in matched:
-        print(f"- {date}  [핫딜] {title}  {link}")
-    print(f"  [ruliweb-1020] {len(items)} items in feed, "
+        print(f"- {date}  [긱뉴스] {title}  {link}")
+    print(f"  [geeknews] {len(items)} entries in feed, "
           f"{len(matched)} passed keyword filter")
 
 
-# Phrase-level only: bare "free"/"premium" drown in free-shipping and
-# grocery Subscribe-&-Save noise (verified on first live run 2026-12-11:
-# 43/50 passed, nearly all retail). Shipping forms are stripped first.
-_EN_KEYWORDS = ["free subscription", "subscription free", "free trial",
-                "trial free", "months free", "free months", "free year",
-                "year free", "free premium", "premium free", "free plan",
-                "free tier", "free membership", "free access", "free pro",
-                "free account", "free credit", "vpn", "lifetime deal",
-                "free for life", "free forever"]
+def okky():
+    # v1.7.0 new leg: OKKY (okky.kr) — Korea's largest developer
+    # community. No RSS/API (probed /rss, /feed, /articles 404,
+    # 2026-12-11); board pages are client-rendered (only an escaped RSC
+    # payload in HTML — too brittle to parse), but the home page is
+    # server-rendered with the latest articles across boards (25 unique
+    # /articles/<id> links with titles, verified 2026-12-11), so parse
+    # that like Clien. No timestamps in the SSR list — article id is
+    # monotonic, printed for freshness judgement; seen-file dedupes.
+    url = "https://okky.kr/"
+    print(f"\n== OKKY (KR dev community, keyword-filtered) ({url}) ==")
+    import html as _html
+    try:
+        raw = _get_retry(url).decode("utf-8", errors="ignore")
+    except Exception as e:
+        print(f"OKKY FETCH FAILED ({e})")
+        return
+    seen_ids, items = set(), []
+    for m in re.finditer(r'href="(/articles/(\d+))"[^>]*>(.*?)</a>', raw, re.S):
+        aid = m.group(2)
+        if aid in seen_ids:
+            continue
+        title = re.sub(r"\s+", " ",
+                       re.sub(r"<[^>]+>", " ", _html.unescape(m.group(3)))).strip()
+        title = re.sub(r"\s*\(\s*\d+\s*\)\s*$", "", title)
+        if len(title) < 5:
+            continue
+        seen_ids.add(aid)
+        items.append((title, "https://okky.kr" + m.group(1), f"id={aid}"))
+    if not items:
+        print("No rows parsed — home page shape may have changed.")
+        return
+    matched = _kr_filter(items)
+    for title, link, date in matched:
+        print(f"- {date}  [okky] {title}  {link}")
+    print(f"  [okky] {len(items)} latest articles on home page, "
+          f"{len(matched)} passed keyword filter")
+
+
+# Game-platform freebies are noise for this watch (operator rule
+# 2026-12-11: games not wanted, adult games excepted). Used by the
+# Product Hunt leg. (The EN shopping legs that shared this list —
+# Slickdeals/HotUKDeals — were removed in v1.7.0 by operator order:
+# shopping-deal sources are misaligned with the AI free-quota flow.)
 _EN_NEGATIVE = ["steam", "epic games", "xbox", "playstation", "nintendo",
                 "game pass", "ps5", "ps4"]
-
-
-def _en_filter(items):
-    # Same operator rule as the KR legs: game-platform freebies are noise
-    # unless the title says adult.
-    out = []
-    for t, l, d in items:
-        low = (t.lower().replace("free shipping", "").replace("free delivery", "")
-               .replace("free s&h", "").replace("free s/h", "")
-               .replace("free c&c", ""))
-        if "adult" not in low and any(k in low for k in _EN_NEGATIVE):
-            continue
-        if any(k in low for k in _EN_KEYWORDS):
-            out.append((t, l, d))
-    return out
-
-
-_SLICKDEALS_QUERIES = ["free subscription", "free trial", "free months"]
-
-
-def slickdeals():
-    # v1.5.0 new leg: Slickdeals (US) official search RSS — one feed per
-    # keyword query, merged and deduped by link (25 items/feed, ~18h span,
-    # verified 2026-12-11). Search matching is loose, so titles still go
-    # through the English keyword filter; counts self-reported.
-    print(f"\n== Slickdeals search RSS (US, keyword-filtered) ==")
-    seen_links, items = set(), []
-    for q in _SLICKDEALS_QUERIES:
-        url = ("https://slickdeals.net/newsearch.php?q="
-               + urllib.parse.quote_plus(q) + "&rss=1")
-        try:
-            feed = _rss_items(url)
-        except Exception as e:
-            print(f"- [q={q}] FETCH/PARSE FAILED ({e})")
-            continue
-        for t, l, d in feed:
-            if l not in seen_links:
-                seen_links.add(l)
-                items.append((t, l, d))
-    if not items:
-        print("No items returned — feed shape may have changed.")
-        return
-    matched = _en_filter(items)
-    for title, link, date in matched:
-        print(f"- {date}  [slickdeals] {title}  {link}")
-    print(f"  [slickdeals] {len(items)} items across "
-          f"{len(_SLICKDEALS_QUERIES)} keyword feeds, "
-          f"{len(matched)} passed keyword filter")
-
-
-def hotukdeals():
-    # v1.5.0 new leg: HotUKDeals (UK) official new-deals RSS (30 items,
-    # ~35min span at verification 2026-12-11 — an hourly scan can miss
-    # items between windows; accepted, the leg is a supplement). No
-    # search RSS exists (probed 404), so keyword filtering is local.
-    url = "https://www.hotukdeals.com/rss/new"
-    print(f"\n== HotUKDeals new deals (UK, keyword-filtered) ({url}) ==")
-    try:
-        items = _rss_items(url)
-    except Exception as e:
-        print(f"HotUKDeals FETCH/PARSE FAILED ({e})")
-        return
-    if not items:
-        print("No items returned — feed shape may have changed.")
-        return
-    matched = _en_filter(items)
-    for title, link, date in matched:
-        print(f"- {date}  [hotukdeals] {title}  {link}")
-    print(f"  [hotukdeals] {len(items)} items in feed, "
-          f"{len(matched)} passed keyword filter")
 
 
 # Telegram public channels (Indonesian VPS / freebie-API scene), verified
@@ -1043,7 +1009,7 @@ def main():
     ap.add_argument("--hours", type=int, default=2, help="Lookback window in hours (HF + GitHub)")
     ap.add_argument("--seen", default=None, help="Path to seen-file (event|link|time per line)")
     ap.add_argument("--no-score", action="store_true", help="Disable HF keyword scoring; restore time-order output")
-    ap.add_argument("--skip", default="", help="Comma-separated sources to skip: hf,github,orgs,openrouter,nodeloc,rss,lowendbox,v2ex,nodeseek,ppomppu,clien,ruliweb,slickdeals,hotukdeals,telegram,hatena,qiita,zenn,lowendtalk,vendor,hackernews,producthunt,hfpapers")
+    ap.add_argument("--skip", default="", help="Comma-separated sources to skip: hf,github,orgs,openrouter,nodeloc,rss,lowendbox,v2ex,nodeseek,clien,geeknews,okky,telegram,hatena,qiita,zenn,lowendtalk,vendor,hackernews,producthunt,hfpapers")
     ap.add_argument("--serial", action="store_true", help="Run legs sequentially (default: parallel, output order unchanged)")
     args = ap.parse_args()
 
@@ -1136,15 +1102,6 @@ def main():
         except Exception as e:
             print(f"\n== NodeSeek FAILED ({e}) ==")
 
-    def leg_ppomppu():
-        if "ppomppu" in skip:
-            print("[skip] ppomppu")
-            return
-        try:
-            ppomppu()
-        except Exception as e:
-            print(f"\n== ppomppu FAILED ({e}) ==")
-
     def leg_clien():
         if "clien" in skip:
             print("[skip] clien")
@@ -1154,32 +1111,23 @@ def main():
         except Exception as e:
             print(f"\n== Clien FAILED ({e}) ==")
 
-    def leg_ruliweb():
-        if "ruliweb" in skip:
-            print("[skip] ruliweb")
+    def leg_geeknews():
+        if "geeknews" in skip:
+            print("[skip] geeknews")
             return
         try:
-            ruliweb()
+            geeknews()
         except Exception as e:
-            print(f"\n== Ruliweb FAILED ({e}) ==")
+            print(f"\n== GeekNews FAILED ({e}) ==")
 
-    def leg_slickdeals():
-        if "slickdeals" in skip:
-            print("[skip] slickdeals")
+    def leg_okky():
+        if "okky" in skip:
+            print("[skip] okky")
             return
         try:
-            slickdeals()
+            okky()
         except Exception as e:
-            print(f"\n== Slickdeals FAILED ({e}) ==")
-
-    def leg_hotukdeals():
-        if "hotukdeals" in skip:
-            print("[skip] hotukdeals")
-            return
-        try:
-            hotukdeals()
-        except Exception as e:
-            print(f"\n== HotUKDeals FAILED ({e}) ==")
+            print(f"\n== OKKY FAILED ({e}) ==")
 
     def leg_telegram():
         if "telegram" in skip:
@@ -1263,8 +1211,8 @@ def main():
             print(f"\n== HF Daily Papers FAILED ({e}) ==")
 
     legs = [leg_hf, leg_github, leg_orgs, leg_openrouter, leg_nodeloc, leg_rss,
-            leg_lowendbox, leg_v2ex, leg_nodeseek, leg_ppomppu, leg_clien,
-            leg_ruliweb, leg_slickdeals, leg_hotukdeals, leg_telegram,
+            leg_lowendbox, leg_v2ex, leg_nodeseek, leg_clien,
+            leg_geeknews, leg_okky, leg_telegram,
             leg_hatena, leg_qiita, leg_zenn, leg_lowendtalk,
             leg_vendor, leg_hackernews, leg_producthunt, leg_hfpapers]
     if args.serial:

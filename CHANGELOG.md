@@ -3,6 +3,38 @@
 All notable changes to this project will be documented in this file.
 Dates are in ISO 8601 (YYYY-MM-DD).
 
+## [1.7.0] - 2026-12-11
+
+Korean-source correction (operator order 2026-12-11): the KR legs were
+pointed at shopping-deal boards, but AI free-quota news in Korea
+spreads through developer communities, not shopping boards.
+
+### Removed
+- **Shopping-deal legs cut** (operator order "购物去除"): ppomppu
+  overseas board, Ruliweb 핫딜, Slickdeals search-RSS and HotUKDeals
+  new-deals RSS — code, `--skip` names and docs removed. Reason:
+  shopping-deal sources are misaligned with the AI free-quota
+  information flow; their keyword hits were grocery/retail noise.
+  `_EN_NEGATIVE` (game-platform tags) stays for the Product Hunt leg.
+
+### Added
+- **GeekNews leg** (`--skip geeknews`, clue/observation): official
+  Atom feed `https://news.hada.io/rss/news` (20 entries, ~10h span,
+  verified live 2026-12-11), KR keyword-filtered, counts self-reported.
+  First run: 20 entries, 1 passed.
+- **OKKY leg** (`--skip okky`): no RSS/API exists (probed /rss, /feed,
+  /articles — all 404) and board pages are client-rendered (escaped
+  RSC payload only, too brittle), so the leg parses the
+  server-rendered home-page latest list (25 unique articles, verified
+  2026-12-11) like the Clien leg. No timestamps in the SSR list;
+  monotonic article id printed, seen-file dedupes. First run: 25
+  articles, 5 passed.
+- **KR keyword set**: AI product names in Korean spelling added
+  (챗GPT/챗지피티/지피티/제미나이/클로드/퍼플렉시티/코파일럿/그록/
+  딥시크/미드저니 + English names). 노션/커서 are weak words (common
+  nouns) and pass only with an offer word (무료/구독/크레딧/할인/
+  프로모션/이벤트/쿠폰). Clien leg kept, same filter.
+
 ## [1.6.0] - 2026-12-11
 
 Coverage-expansion release (user request via watch department,
